@@ -1,0 +1,1017 @@
+#!/usr/bin/env python3
+"""
+data_fetch.py — 统一投研数据层（多源实时取数，不落库）
+
+源策略（实测 2026-06-15）：
+  baostock (T+1, 不限流) → 主源：日K线/估值/财务指标/杜邦/行业分类   [稳定可靠]
+  akshare   (限流+重试)   → 补充：实时行情/资金流/龙虎榜/北向/板块/新闻 [易封,失败降级]
+  WebSearch             → 兜底：海外宏观/行业新闻 (由 skill 层调用,本脚本不直接做)
+
+设计原则：
+  1. 每函数返回标准 schema (pd.DataFrame / dict)，列名固定，便于流水线消费
+  2. 三级降级：主源→备源→空+标注 "数据不可得"，绝不抛异常中断调用方
+  3. baostock 模块级单次登录；akshare 模块级令牌桶限流(2s/次) + 重试退避3次
+  4. 纯函数无持久状态，适合被 skill 反复调用
+
+命令行自测：
+  python data_fetch.py selftest [代码]      # 跑所有函数自测(默认 600519)
+  python data_fetch.py profile 600519
+  python data_fetch.py valuation 600519
+  python data_fetch.py technical 600519
+  python data_fetch.py financials 600519
+  python data_fetch.py realtime 600519
+  python data_fetch.py fundflow 600519
+  python data_fetch.py peers 600519
+  python data_fetch.py profitcast 600519    # 机构一致预期(前瞻净利/EPS)
+  python data_fetch.py reports 600519        # 研报覆盖度/评级/目标价/预期方向
+"""
+
+import json
+import math
+import re
+import sys
+import threading
+import time
+from datetime import datetime, timedelta
+
+import pandas as pd
+
+try:
+    import baostock as bs
+except Exception:
+    bs = None
+
+try:
+    import akshare as ak
+except Exception:
+    ak = None
+
+
+# ============================================================
+# 异常定义
+# ============================================================
+
+class DataUnavailable(Exception):
+    """所有数据源均失败，数据不可得"""
+
+
+class AkshareUnavailable(DataUnavailable):
+    """akshare 调用失败（被封/网络/接口变更）"""
+
+
+# ============================================================
+# 工具函数
+# ============================================================
+
+def _digits(symbol):
+    """从任意格式提取纯数字代码：sh600519 / 600519.SH / 600519 → 600519"""
+    return re.sub(r'[^0-9]', '', str(symbol))
+
+
+def to_bs_code(symbol):
+    """转 baostock 代码格式：600519 → sh.600519。返回 None 表示无法识别。"""
+    s = _digits(symbol)
+    if not s:
+        return None
+    if s.startswith('6'):
+        return 'sh.' + s          # 沪市主板
+    elif s.startswith(('0', '3')):
+        return 'sz.' + s          # 深市主板/创业板
+    elif s.startswith(('8', '4')):
+        return 'bj.' + s          # 北交所(baostock 支持有限)
+    return None
+
+
+def safe_float(v):
+    """安全转 float，空/异常/NaN → None"""
+    try:
+        if v is None or v == '':
+            return None
+        f = float(v)
+        return f if not math.isnan(f) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def r2(v):
+    return round(v, 2) if v is not None and not (isinstance(v, float) and math.isnan(v)) else None
+
+
+def today_date():
+    return datetime.now().date()
+
+
+def today_str():
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def recent_quarters(n):
+    """最近 n 个已完成季度 (year, quarter)，从当前往回。quarter∈{1,2,3,4}"""
+    today = today_date()
+    # 当前已披露完成的最近季度：month<=3→去年Q4, 4-6→Q1, 7-9→Q2, 10-12→Q3
+    qmap = {1: 4, 2: 4, 3: 4, 4: 1, 5: 1, 6: 1, 7: 2, 8: 2, 9: 2, 10: 3, 11: 3, 12: 3}
+    cy = today.year if today.month > 3 else today.year - 1
+    cq = qmap[today.month]
+    out = []
+    y, q = cy, cq
+    while len(out) < n:
+        out.append((y, q))
+        q -= 1
+        if q == 0:
+            y, q = y - 1, 4
+    return out
+
+
+# ============================================================
+# baostock 连接管理（模块级单次登录，线程安全）
+# ============================================================
+
+_bs_lock = threading.Lock()
+_bs_ready = False
+
+
+def bs_ensure_login():
+    global _bs_ready
+    if bs is None:
+        raise DataUnavailable("baostock 未安装，请 pip install baostock")
+    with _bs_lock:
+        if not _bs_ready:
+            lg = bs.login()
+            if getattr(lg, 'error_code', '1') == '0':
+                _bs_ready = True
+            else:
+                raise DataUnavailable(f"baostock 登录失败: {getattr(lg, 'error_msg', '?')}")
+    return True
+
+
+def bs_logout():
+    global _bs_ready
+    with _bs_lock:
+        if _bs_ready and bs is not None:
+            try:
+                bs.logout()
+            except Exception:
+                pass
+            _bs_ready = False
+
+
+def _rs_to_df(rs):
+    """baostock ResultData → DataFrame"""
+    if rs is None:
+        return pd.DataFrame()
+    rows = []
+    while (rs.error_code == '0') & rs.next():
+        rows.append(rs.get_row_data())
+    if not rows:
+        return pd.DataFrame(columns=rs.fields)
+    return pd.DataFrame(rows, columns=rs.fields)
+
+
+# ============================================================
+# akshare 限流 + 重试
+# ============================================================
+
+class _TokenBucket:
+    """简易限流：固定间隔，模块级共享，防 akshare 封禁"""
+
+    def __init__(self, interval=2.0):
+        self.interval = interval
+        self._lock = threading.Lock()
+        self._last = 0.0
+
+    def acquire(self):
+        with self._lock:
+            now = time.monotonic()
+            wait = self.interval - (now - self._last)
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.monotonic()
+
+
+_ak_bucket = _TokenBucket(interval=2.0)   # akshare 默认 2s/次
+
+
+def _ak_call(func, *args, **kwargs):
+    """akshare 调用包装：限流 + 指数退避重试3次。全失败抛 AkshareUnavailable"""
+    if ak is None:
+        raise AkshareUnavailable("akshare 未安装")
+    last_err = None
+    for attempt in range(3):
+        try:
+            _ak_bucket.acquire()
+            return func(*args, **kwargs)
+        except Exception as e:
+            last_err = e
+            time.sleep(1.5 ** attempt)   # 1s / 1.5s / 2.25s
+    raise AkshareUnavailable(str(last_err))
+
+
+# ============================================================
+# 取数函数 — baostock 主源（稳定）
+# ============================================================
+
+_KLINE_FIELDS = "date,open,high,low,close,volume,amount,peTTM,pbMRQ,psTTM,turn"
+
+
+def get_kline(symbol, start_date=None, end_date=None, adjustflag="2"):
+    """日K线（前复权）。返回 DataFrame[date,open,high,low,close,volume,amount,peTTM,pbMRQ,psTTM,turn]
+
+    adjustflag: '1'后复权 '2'前复权 '3'不复权
+    """
+    bs_ensure_login()
+    code = to_bs_code(symbol)
+    if not code:
+        return pd.DataFrame()
+    end_date = end_date or today_str()
+    if start_date is None:
+        start_date = (today_date() - timedelta(days=400)).isoformat()
+    rs = bs.query_history_k_data_plus(
+        code, _KLINE_FIELDS,
+        start_date=start_date, end_date=end_date,
+        frequency="d", adjustflag=adjustflag,
+    )
+    df = _rs_to_df(rs)
+    if df.empty:
+        return df
+    for c in ["open", "high", "low", "close", "volume", "amount", "peTTM", "pbMRQ", "psTTM", "turn"]:
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
+def get_kline_path(symbol, days=40):
+    """近 days 日K线路径（读走势用）：日期/收盘/涨跌%/换手 + 涨停跌停标记 + 区间统计。
+    用于择时/买点：看底部→启动(涨停放量)→整理(横盘缩量)→突破，找真实支撑阻力(前平台/前高低)。返回 dict"""
+    df = get_kline(symbol)
+    if df is None or df.empty:
+        return {"code": symbol, "error": "数据不可得(baostock)"}
+    df = df.tail(days).copy()
+    df["pct"] = df["close"].pct_change() * 100
+    rows = []
+    for _, r in df.iterrows():
+        p = safe_float(r.get("pct"))
+        flag = ""
+        if p is not None:
+            if p >= 9.8: flag = "涨停"
+            elif p <= -9.8: flag = "跌停"
+            elif p <= -5: flag = "大跌"
+            elif p >= 5: flag = "大涨"
+        rows.append({"date": r.get("date"), "close": r2(safe_float(r.get("close"))),
+                     "pct": r2(p), "turn": r2(safe_float(r.get("turn"))), "flag": flag})
+    closes = df["close"].dropna()
+    if closes.empty:
+        return {"code": symbol, "error": "无收盘数据"}
+    hi = float(closes.max()); lo = float(closes.min()); cur = float(closes.iloc[-1])
+    stats = {
+        "区间高": r2(hi), "区间低": r2(lo), "当前": r2(cur),
+        "距区间高%": r2((cur / hi - 1) * 100) if hi else None,
+        "距区间低%": r2((cur / lo - 1) * 100) if lo else None,
+        "近5日%": r2((cur / float(closes.iloc[-6]) - 1) * 100) if len(closes) >= 6 else None,
+        "近10日%": r2((cur / float(closes.iloc[-11]) - 1) * 100) if len(closes) >= 11 else None,
+    }
+    return {"code": symbol, "days": len(rows), "path": rows, "stats": stats,
+            "note": "读法:底部→启动(涨停/放量)→整理(横盘缩量,即回踩)→突破;支撑=前整理平台/前低,阻力=前高;趋势启动股顺势不等深回踩"}
+
+
+def get_valuation(symbol, years=5):
+    """PE/PB/PS 当前值 + 历史分位。返回 dict
+
+    分位 = 当前值在过去 years 年序列中的百分位(0=最便宜,100=最贵)
+    """
+    start = (today_date() - timedelta(days=int(365 * years))).isoformat()
+    df = get_kline(symbol, start_date=start)
+    if df.empty:
+        return {"code": symbol, "error": "数据不可得"}
+
+    def pct(col):
+        s = df[col].dropna()
+        if s.empty:
+            return None
+        return round(float((s <= s.iloc[-1]).mean() * 100), 1)
+
+    last = df.iloc[-1]
+    return {
+        "code": symbol,
+        "date": str(last["date"]),
+        "pe_ttm": r2(last["peTTM"]),
+        "pb_mrq": r2(last["pbMRQ"]),
+        "ps_ttm": r2(last["psTTM"]),
+        "pe_percentile": pct("peTTM"),
+        "pb_percentile": pct("pbMRQ"),
+        "years": years,
+    }
+
+
+def get_financials(symbol, n=8):
+    """最近 n 季度财务指标。返回 DataFrame[year,quarter,statDate,roeAvg,gpMargin,npMargin,netProfit,epsTTM,liabilityToAsset,CFOToNP,...]
+
+    数据来自 baostock profit/balance/cashflow 指标接口（比率口径，非完整科目）。
+    """
+    bs_ensure_login()
+    code = to_bs_code(symbol)
+    if not code:
+        return pd.DataFrame()
+    rows = []
+    for y, q in recent_quarters(n):
+        rec = {"year": y, "quarter": q, "statDate": None,
+               "roeAvg": None, "gpMargin": None, "npMargin": None,
+               "netProfit": None, "epsTTM": None,
+               "liabilityToAsset": None, "currentRatio": None,
+               "CFOToNP": None, "CFOToOR": None}
+        # 利润表
+        try:
+            df = _rs_to_df(bs.query_profit_data(code=code, year=y, quarter=q))
+            if not df.empty:
+                r = df.iloc[0]
+                rec.update(statDate=r.get("statDate"),
+                           roeAvg=safe_float(r.get("roeAvg")),
+                           gpMargin=safe_float(r.get("gpMargin")),
+                           npMargin=safe_float(r.get("npMargin")),
+                           netProfit=safe_float(r.get("netProfit")),
+                           epsTTM=safe_float(r.get("epsTTM")))
+        except Exception:
+            pass
+        # 资产负债（比率）
+        try:
+            df = _rs_to_df(bs.query_balance_data(code=code, year=y, quarter=q))
+            if not df.empty:
+                r = df.iloc[0]
+                rec.update(liabilityToAsset=safe_float(r.get("liabilityToAsset")),
+                           currentRatio=safe_float(r.get("currentRatio")))
+        except Exception:
+            pass
+        # 现金流质量
+        try:
+            df = _rs_to_df(bs.query_cash_flow_data(code=code, year=y, quarter=q))
+            if not df.empty:
+                r = df.iloc[0]
+                rec.update(CFOToNP=safe_float(r.get("CFOToNP")),
+                           CFOToOR=safe_float(r.get("CFOToOR")))
+        except Exception:
+            pass
+        rows.append(rec)
+    return pd.DataFrame(rows)
+
+
+def get_dupont(symbol, n=4):
+    """最近 n 季度杜邦三因子分解。返回 DataFrame[statDate,dupontROE,assetStoEquity,assetTurn,nitogr,...]"""
+    bs_ensure_login()
+    code = to_bs_code(symbol)
+    if not code:
+        return pd.DataFrame()
+    rows = []
+    for y, q in recent_quarters(n):
+        try:
+            df = _rs_to_df(bs.query_dupont_data(code=code, year=y, quarter=q))
+            if not df.empty:
+                r = df.iloc[0]
+                rows.append({
+                    "statDate": r.get("statDate"),
+                    "dupontROE": safe_float(r.get("dupontROE")),
+                    "equityMultiplier": safe_float(r.get("dupontAssetStoEquity")),
+                    "assetTurn": safe_float(r.get("dupontAssetTurn")),
+                    "netMargin": safe_float(r.get("dupontNitogr")),
+                    "taxBurden": safe_float(r.get("dupontTaxBurden")),
+                })
+        except Exception:
+            pass
+    return pd.DataFrame(rows)
+
+
+def get_profile(symbol):
+    """个股画像：名称/行业/最新基本面快照/最新价。返回 dict"""
+    bs_ensure_login()
+    code = to_bs_code(symbol)
+    prof = {"code": _digits(symbol), "bs_code": code}
+
+    # 行业 + 名称
+    try:
+        df = _rs_to_df(bs.query_stock_industry())
+        if not df.empty and code in df["code"].values:
+            r = df[df["code"] == code].iloc[0]
+            prof["name"] = r.get("code_name")
+            prof["industry"] = r.get("industry")
+            prof["industry_class"] = r.get("industryClassification")
+    except Exception:
+        pass
+
+    # 最新财务
+    fin = get_financials(symbol, n=1)
+    if not fin.empty:
+        last = fin.iloc[-1]
+        prof.update(latest_statDate=last.get("statDate"),
+                    roe=r2(last.get("roeAvg")),
+                    gpmargin=_pct(last.get("gpMargin")),
+                    npmargin=_pct(last.get("npMargin")),
+                    netprofit_yi=last.get("netProfit"))   # 单季净利(元)
+
+    # 最新价 + PE
+    kl = get_kline(symbol, start_date=(today_date() - timedelta(days=10)).isoformat())
+    if not kl.empty:
+        last = kl.iloc[-1]
+        prof.update(close=r2(last["close"]), date=str(last["date"]),
+                    pe=r2(last["peTTM"]), pb=r2(last["pbMRQ"]))
+    return prof
+
+
+def _pct(v):
+    """比率小数→百分号字符串：0.52 → '52.0%'"""
+    f = safe_float(v)
+    return f"{f*100:.1f}%" if f is not None else None
+
+
+def get_industry_peers(symbol_or_industry, limit=15):
+    """同行业公司。输入 symbol(取其行业) 或行业名。返回 DataFrame[code,code_name,industry]"""
+    bs_ensure_login()
+    df = _rs_to_df(bs.query_stock_industry())
+    if df.empty:
+        return pd.DataFrame()
+    bs_code = to_bs_code(symbol_or_industry)
+    if bs_code and bs_code in df["code"].values:
+        ind = df[df["code"] == bs_code].iloc[0]["industry"]
+    else:
+        ind = str(symbol_or_industry)
+    peers = df[df["industry"] == ind].head(limit)
+    return peers[["code", "code_name", "industry"]].reset_index(drop=True)
+
+
+# ============================================================
+# 技术面 — 本地计算（4 套技术面收敛为 1 套）
+# ============================================================
+
+def get_technical(symbol, days=120):
+    """技术面统一评分：MA/RSI/MACD/KDJ/布林 → 0-100 评分 + 趋势判断。返回 dict"""
+    df = get_kline(symbol, start_date=(today_date() - timedelta(days=int(days * 2.5))).isoformat())
+    if len(df) < 30:
+        return {"code": symbol, "error": f"数据不足({len(df)}行)"}
+
+    close = df["close"].astype(float)
+    price = float(close.iloc[-1])
+
+    # 均线
+    ma5 = float(close.rolling(5).mean().iloc[-1])
+    ma20 = float(close.rolling(20).mean().iloc[-1])
+    ma60 = float(close.rolling(60).mean().iloc[-1]) if len(close) >= 60 else None
+
+    # RSI(14)
+    delta = close.diff()
+    gain = delta.clip(lower=0).rolling(14).mean()
+    loss = (-delta.clip(upper=0)).rolling(14).mean()
+    rs = gain / loss.replace(0, float('nan'))
+    rsi = float((100 - 100 / (1 + rs)).iloc[-1]) if not math.isnan((100 - 100 / (1 + rs)).iloc[-1]) else None
+
+    # MACD
+    ema12 = close.ewm(span=12, adjust=False).mean()
+    ema26 = close.ewm(span=26, adjust=False).mean()
+    dif = ema12 - ema26
+    dea = dif.ewm(span=9, adjust=False).mean()
+    macd_hist = float((dif - dea).iloc[-1] * 2)
+
+    # 布林带
+    std20 = close.rolling(20).std()
+    boll_upper = float((close.rolling(20).mean() + 2 * std20).iloc[-1])
+    boll_lower = float((close.rolling(20).mean() - 2 * std20).iloc[-1])
+
+    # 评分（基准50，多空对称加减 — 强势加分、弱势扣分）
+    dif_last = float(dif.iloc[-1])
+    dea_last = float(dea.iloc[-1])
+    score = 50
+    # 均线位置（对称）
+    if ma60 is not None:
+        score += 10 if price > ma60 else -10
+    score += 8 if price > ma20 else -8
+    score += 8 if ma5 > ma20 else -8
+    # 多空排列
+    if ma60 is not None and ma5 > ma20 > ma60:
+        score += 10                        # 多头排列
+    elif ma60 is not None and ma5 < ma20 < ma60:
+        score -= 10                        # 空头排列
+    # RSI
+    if rsi is not None:
+        if rsi > 80:
+            score -= 10                    # 超买
+        elif rsi < 20:
+            score += 8                     # 超卖反弹
+        elif 40 <= rsi <= 65:
+            score += 5                     # 健康上行区
+    # MACD（区分零轴上下：零轴下金叉是弱反弹）
+    if macd_hist > 0:
+        score += 5
+    if dif_last > 0:
+        score += 5                         # 零轴上方强势
+    if dif_last > dea_last:
+        score += 3 if dif_last < 0 else 5  # 金叉(零轴下弱/零轴上强)
+    # 布林位置
+    if boll_lower and boll_upper and boll_lower > 0:
+        if price <= boll_lower * 1.01:
+            score += 5                     # 触及下轨超卖
+        elif price >= boll_upper * 0.99:
+            score -= 5                     # 触及上轨超买
+    score = max(0, min(100, int(round(score))))
+
+    # 趋势
+    if ma60 is not None and price > ma60 and price > ma20:
+        trend = "上行"
+    elif ma60 is not None and price < ma60 and price < ma20:
+        trend = "下行"
+    else:
+        trend = "震荡"
+
+    return {
+        "code": symbol, "price": round(price, 2), "date": str(df["date"].iloc[-1]),
+        "ma5": r2(ma5), "ma20": r2(ma20), "ma60": r2(ma60),
+        "rsi14": r2(rsi), "macd_hist": r2(macd_hist),
+        "dif": r2(float(dif.iloc[-1])), "dea": r2(float(dea.iloc[-1])),
+        "boll_upper": r2(boll_upper), "boll_lower": r2(boll_lower),
+        "score": int(score), "trend": trend,
+    }
+
+
+# ============================================================
+# 取数函数 — akshare 补充（易封，全部降级兜底）
+# ============================================================
+
+def get_realtime(symbol):
+    """实时行情。akshare 失败 → 降级 baostock 最近交易日收盘(T+1)"""
+    s = _digits(symbol)
+    try:
+        df = _ak_call(ak.stock_zh_a_spot_em)
+        m = df[df["代码"].astype(str) == s]
+        if m.empty:
+            raise AkshareUnavailable("未找到")
+        r = m.iloc[0]
+        return {"code": s, "name": r.get("名称"), "price": safe_float(r.get("最新价")),
+                "pct": safe_float(r.get("涨跌幅")), "turnover": safe_float(r.get("换手率")),
+                "amount": safe_float(r.get("成交额")), "source": "akshare"}
+    except Exception:
+        # 降级 baostock
+        try:
+            kl = get_kline(symbol, start_date=(today_date() - timedelta(days=7)).isoformat())
+            if kl.empty:
+                raise DataUnavailable()
+            last = kl.iloc[-1]
+            return {"code": s, "price": r2(last["close"]), "date": str(last["date"]),
+                    "source": "baostock(T+1)", "note": "实时不可得,用最近交易日收盘"}
+        except Exception:
+            return {"code": s, "error": "数据不可得"}
+
+
+def get_fund_flow(symbol):
+    """个股资金流（近5日主力净流入）。akshare 失败 → 标注不可得"""
+    s = _digits(symbol)
+    try:
+        mkt = "sh" if s.startswith("6") else "sz"
+        df = _ak_call(ak.stock_individual_fund_flow, stock=s, market=mkt)
+        {c: c for c in df.columns}
+        recent = df.tail(5)
+        return {"code": s, "source": "akshare",
+                "rows": recent.to_dict("records"),
+                "columns": list(df.columns)}
+    except Exception as e:
+        return {"code": s, "error": "数据不可得(akshare被封/接口变更)", "detail": str(e)}
+
+
+def get_north_flow(days=5):
+    """北向资金近 N 日净流入。akshare 失败 → 标注"""
+    try:
+        df = _ak_call(ak.stock_hsgt_hist_em, symbol="沪股通")
+        return {"source": "akshare", "rows": df.tail(days).to_dict("records"),
+                "columns": list(df.columns)}
+    except Exception as e:
+        return {"error": "数据不可得(akshare)", "detail": str(e),
+                "fallback": "用 WebSearch 搜'北向资金今日净流入'"}
+
+
+def get_dragon_tiger(trade_date=None):
+    """龙虎榜。akshare 失败 → 标注"""
+    d = (trade_date or today_str()).replace("-", "")
+    try:
+        df = _ak_call(ak.stock_lhb_detail_em, start_date=d, end_date=d)
+        return {"date": d, "source": "akshare", "count": len(df),
+                "rows": df.head(20).to_dict("records"), "columns": list(df.columns)}
+    except Exception as e:
+        return {"date": d, "error": "数据不可得(akshare)", "detail": str(e)}
+
+
+def get_sector_flow(top=15):
+    """板块资金流（行业）。akshare 失败 → 标注"""
+    try:
+        df = _ak_call(ak.stock_sector_fund_flow_rank, indicator="今日", sector_type="行业资金流")
+        return {"source": "akshare", "rows": df.head(top).to_dict("records"),
+                "columns": list(df.columns)}
+    except Exception as e:
+        return {"error": "数据不可得(akshare)", "detail": str(e),
+                "fallback": "用 WebSearch 搜'今日行业资金流向'"}
+
+
+# ============================================================
+# 同花顺资金流（概念/行业）— 2026-08-16 新增 · 资金共振可靠源
+# 东财 push2 资金流域名常被网络拒连 → 资金强度优先用同花顺(净额单位=亿) + 龙虎榜(dragon)
+# ============================================================
+
+def get_concept_flow(indicator="即时"):
+    """同花顺概念资金流（净额单位=亿）。indicator: 即时/3日排行/5日排行/10日排行/20日排行。
+    列含 行业(概念名)/净额/领涨股/领涨股-涨跌幅/公司家数 → 板块资金强度+资金龙头定位。"""
+    try:
+        df = _ak_call(ak.stock_fund_flow_concept, symbol=indicator)
+        return {"source": "ths", "indicator": indicator,
+                "rows": df.to_dict("records"), "columns": list(df.columns)}
+    except Exception as e:
+        return {"source": "ths", "indicator": indicator,
+                "error": "数据不可得(akshare/同花顺)", "detail": str(e)}
+
+
+def get_industry_flow(indicator="即时"):
+    """同花顺行业资金流（净额单位=亿）。indicator: 即时/3日排行/5日排行/10日排行/20日排行。
+    列含 行业/净额/流入资金/流出资金/领涨股 → 行业资金强度。"""
+    try:
+        df = _ak_call(ak.stock_fund_flow_industry, symbol=indicator)
+        return {"source": "ths", "indicator": indicator,
+                "rows": df.to_dict("records"), "columns": list(df.columns)}
+    except Exception as e:
+        return {"source": "ths", "indicator": indicator,
+                "error": "数据不可得(akshare/同花顺)", "detail": str(e)}
+
+
+# ============================================================
+# 涨停板行情池（东财 akshare）— 2026-08-15 新增 · 供 limitup skill 使用
+# ============================================================
+
+def _norm_date(s):
+    """校验并归一日期为 YYYYMMDD；非日期(股票代码等)返回 None(自动找最近交易日)"""
+    if s is None:
+        return None
+    t = re.sub(r"[^0-9]", "", str(s))
+    if len(t) == 8 and 20000000 <= int(t) <= 21000000:
+        return t
+    return None
+
+
+_TRADE_CACHE = {}
+
+
+def _is_trade_day(ymd):
+    """ymd(YYYYMMDD) 是否交易日。baostock 交易日历，带缓存。日历不可得时放行(不阻塞)。"""
+    if ymd in _TRADE_CACHE:
+        return _TRADE_CACHE[ymd]
+    bs_ensure_login()
+    d = datetime.strptime(ymd, "%Y%m%d")
+    s = (d - timedelta(days=1)).strftime("%Y-%m-%d")
+    e = (d + timedelta(days=1)).strftime("%Y-%m-%d")
+    ok = True
+    try:
+        rs = bs.query_trade_dates(start_date=s, end_date=e)
+        while rs.error_code == "0" and rs.next():
+            row = rs.get_row_data()
+            if len(row) >= 2 and row[0] == d.strftime("%Y-%m-%d"):
+                ok = (row[1] == "1")
+    except Exception:
+        ok = True
+    _TRADE_CACHE[ymd] = ok
+    return ok
+
+
+def _latest_trade_date():
+    """最近一个已完成的交易日(YYYYMMDD)。baostock 交易日历，非交易日(周末/节假日)回落。
+    当日交易未收盘(<15:00)回落上一交易日——避免盘前/盘中把「今日」当数据日(akshare 会静默回退到昨日数据却标成今日)。失败 → today。"""
+    bs_ensure_login()
+    now = datetime.now()
+    today = now
+    start = (today - timedelta(days=15)).strftime("%Y-%m-%d")
+    end = today.strftime("%Y-%m-%d")
+    last = None
+    try:
+        rs = bs.query_trade_dates(start_date=start, end_date=end)
+        while rs.error_code == "0" and rs.next():
+            row = rs.get_row_data()
+            if len(row) >= 2 and row[1] == "1":
+                last = row[0]
+    except Exception:
+        pass
+    if last:
+        ld = last.replace("-", "")
+        if ld == today.strftime("%Y%m%d") and now.time() < time(15, 0):
+            # 今日交易未结束：回退到上一交易日(倒查,排除非交易日)
+            d = datetime.strptime(ld, "%Y%m%d")
+            for _ in range(10):
+                d -= timedelta(days=1)
+                ymd = d.strftime("%Y%m%d")
+                if _is_trade_day(ymd):
+                    return ymd
+            return ld  # 兜底
+        return ld
+    return today.strftime("%Y%m%d")
+
+
+def _zt_pool(ak_fn, date=None, max_lookback=5):
+    """通用：拉东财涨停板行情池，自动回退到最近有数据的交易日。
+    ak_fn: ak.stock_zt_pool_em 等。返回 {date, source, rows, columns}，失败标 '数据不可得' 不抛异常。
+    date 无效/非交易日时，用 baostock 交易日历落到真正的最近交易日，避免 akshare 对非交易日标错日期。"""
+    base = None
+    if _norm_date(date):
+        try:
+            base = datetime.strptime(_norm_date(date), "%Y%m%d")
+        except Exception:
+            base = None
+    if base is None:
+        base = datetime.strptime(_latest_trade_date(), "%Y%m%d")
+    for i in range(max_lookback):
+        try_d = (base - timedelta(days=i)).strftime("%Y%m%d")
+        if not _is_trade_day(try_d):
+            continue
+        try:
+            df = _ak_call(ak_fn, date=try_d)
+            if df is not None and not df.empty:
+                return {"date": try_d, "source": "akshare",
+                        "rows": df.to_dict("records"), "columns": list(df.columns)}
+        except Exception:
+            continue
+    return {"date": None, "source": "akshare",
+            "error": f"数据不可得(近{max_lookback}个交易日无{ak_fn.__name__}数据)", "rows": [], "columns": []}
+
+
+def get_limitup_pool(date=None):
+    """今日涨停池：封板资金/首次封板时间/炸板次数/连板数/换手率/流通市值/所属行业（涨停质量核心）"""
+    return _zt_pool(ak.stock_zt_pool_em, date)
+
+
+def get_limitup_previous(date=None):
+    """昨日涨停池(今日表现)：涨跌幅/涨速/昨日连板数 → 晋级率/溢价"""
+    return _zt_pool(ak.stock_zt_pool_previous_em, date)
+
+
+def get_limitup_zbgc(date=None):
+    """炸板股池：首封时间/炸板次数 → 分歧度/情绪"""
+    return _zt_pool(ak.stock_zt_pool_zbgc_em, date)
+
+
+def get_limitup_strong(date=None):
+    """强势股池：是否新高/量比/入选理由 → 强势追踪"""
+    return _zt_pool(ak.stock_zt_pool_strong_em, date)
+
+
+def get_limitup_subnew(date=None):
+    """次新股池：开板几日/上市日期 → 次新弹性"""
+    return _zt_pool(ak.stock_zt_pool_sub_new_em, date)
+
+
+def get_news(symbol):
+    """个股新闻。akshare 失败 → 提示用 WebSearch"""
+    s = _digits(symbol)
+    try:
+        df = _ak_call(ak.stock_news_em, symbol=s)
+        return {"code": s, "source": "akshare", "count": len(df),
+                "rows": df.head(10).to_dict("records"), "columns": list(df.columns)}
+    except Exception as e:
+        return {"code": s, "error": "数据不可得(akshare)", "detail": str(e),
+                "fallback": f"用 WebSearch 搜'{symbol} 最新消息'"}
+
+
+def get_macro_overseas():
+    """海外宏观数据清单（实际值由 skill 层 WebSearch 获取，本函数只给采集清单）"""
+    return {
+        "note": "海外宏观数据由 skill 层 WebSearch 获取（akshare/baostock 均无）",
+        "checklist": [
+            {"item": "美债10Y收益率", "safe": "<4.0%", "danger": ">4.5%", "source": "TradingView/新浪"},
+            {"item": "美元指数 DXY", "safe": "<96", "danger": ">100", "source": "TradingView"},
+            {"item": "CME加息概率", "safe": "<30%", "danger": ">50%", "source": "cmegroup.com"},
+            {"item": "VIX恐慌指数", "safe": "<20", "danger": ">25", "source": "TradingView"},
+            {"item": "WTI原油", "safe": "—", "danger": "急涨=地缘升温", "source": "新浪/东方财富"},
+        ],
+    }
+
+
+# ============================================================
+# 取数函数 — 研报/一致预期（akshare，radar + eval Step5 前瞻数）
+# ============================================================
+
+def get_profit_forecast(symbol):
+    """机构一致预期：前瞻净利/EPS + 覆盖机构数 + 分歧度。
+
+    主源 同花顺一致预期(per-stock, 干净)；备源 东财盈利预测总表(仅EPS)。
+    修 eval Step5 前瞻 PEG 的净利输入(原来只能 WebSearch 🔴)。
+    返回: {code, source, years:[{year,net_profit_yi(均值),eps,n_institutions,np_min,np_max,divergence}],
+           fwd_cagr_pct, note} 或降级 {code, error, fallback}
+    """
+    s = _digits(symbol)
+    # --- 主源：同花顺一致预期（净利润 + EPS，按年度合并）---
+    try:
+        np_df = _ak_call(ak.stock_profit_forecast_ths, symbol=s, indicator="预测年报净利润")
+        eps_df = _ak_call(ak.stock_profit_forecast_ths, symbol=s, indicator="预测年报每股收益")
+        eps_by_year = {}
+        if eps_df is not None and not eps_df.empty:
+            for _, r in eps_df.iterrows():
+                eps_by_year[str(r.get("年度"))] = safe_float(r.get("均值"))
+        years = []
+        for _, r in np_df.iterrows():
+            yr = str(r.get("年度"))
+            npm = safe_float(r.get("均值"))          # 净利润均值(亿)
+            lo, hi = safe_float(r.get("最小值")), safe_float(r.get("最大值"))
+            spread = round((hi - lo) / npm * 100, 1) if (npm and npm != 0) else None
+            div = ("高" if (spread or 0) > 100 else "中" if (spread or 0) > 50 else "低") if spread is not None else "—"
+            years.append({
+                "year": yr, "net_profit_yi": npm, "eps": eps_by_year.get(yr),
+                "n_institutions": int(safe_float(r.get("预测机构数")) or 0),
+                "np_min": lo, "np_max": hi, "np_spread_pct": spread, "divergence": div,
+            })
+        years = [y for y in years if y["year"] and y["year"] != "None"]
+        cagr = None
+        valid = [y for y in years if y["net_profit_yi"]]
+        if len(valid) >= 2 and valid[0]["net_profit_yi"] and valid[0]["net_profit_yi"] > 0:
+            n = len(valid) - 1
+            ratio = valid[-1]["net_profit_yi"] / valid[0]["net_profit_yi"]
+            cagr = round((ratio ** (1 / n) - 1) * 100, 1) if ratio > 0 else None
+        if years:
+            return {"code": s, "source": "akshare:同花顺一致预期", "years": years,
+                    "fwd_cagr_pct": cagr,
+                    "note": "净利润=均值(亿)；n_institutions=覆盖机构数；divergence=预测分歧(高=不确定)"}
+    except Exception as e:
+        _ths_err = str(e)
+    else:
+        _ths_err = "空表"
+    # --- 备源：东财盈利预测总表（无 symbol 参数，本地按代码筛，仅 EPS）---
+    try:
+        big = _ak_call(ak.stock_profit_forecast_em)
+        m = big[big["代码"].astype(str) == s]
+        if not m.empty:
+            row = m.iloc[0]
+            eps_cols = [c for c in big.columns if re.match(r"^\d{4}预测每股收益$", str(c))]
+            years = [{"year": re.match(r"^(\d{4})", c).group(1), "eps": safe_float(row.get(c)),
+                      "net_profit_yi": None, "n_institutions": None} for c in sorted(eps_cols)]
+            return {"code": s, "source": "akshare:东财盈利预测(备源,仅EPS)",
+                    "name": row.get("名称"), "years": years,
+                    "n_reports": int(safe_float(row.get("研报数")) or 0),
+                    "note": "同花顺一致预期不可得,降级东财总表(无净利,仅EPS)"}
+    except Exception:
+        pass
+    return {"code": s, "error": "数据不可得(akshare研报接口)", "detail": _ths_err,
+            "fallback": f"用 WebSearch 搜'{symbol} 机构 盈利预测 一致预期 净利润 2026 2027'"}
+
+
+def get_research_reports(symbol, days=90):
+    """研报覆盖度 + 评级 + 目标价 + 一致预期方向（radar 拥挤度/起爆前过滤）。
+
+    研报越多=越可能已定价(拥挤)；越少+逻辑硬=起爆前候选。
+    返回: {code, count_total, count_30d, count_90d, crowding, rating_dist,
+           target_price_median, revision_dir, latest:[{org,rating,title,date,pdf}]} 或降级
+    """
+    s = _digits(symbol)
+    try:
+        df = _ak_call(ak.stock_research_report_em, symbol=s)
+    except Exception as e:
+        return {"code": s, "error": "数据不可得(akshare研报列表)", "detail": str(e),
+                "fallback": f"用 WebSearch 搜'{symbol} 券商研报 首次覆盖 评级'"}
+    if df is None or df.empty:
+        return {"code": s, "count_total": 0, "crowding": "无覆盖",
+                "note": "无券商研报覆盖(可能=太冷门或太早期)", "source": "akshare:东财研报"}
+
+    name = str(df.iloc[0].get("股票简称", ""))
+    cut30 = (today_date() - timedelta(days=30)).isoformat()
+    cut90 = (today_date() - timedelta(days=days)).isoformat()
+    dates = df["日期"].astype(str)
+    count_30d = int((dates >= cut30).sum())
+    count_90d = int((dates >= cut90).sum())
+    crowding = ("拥挤(近3月≥15篇,大概率已定价)" if count_90d >= 15
+                else "温和(近3月5-14篇)" if count_90d >= 5
+                else "冷门(近3月<5篇,若逻辑硬=起爆前)")
+
+    rating_dist = {}
+    try:
+        rating_dist = {str(k): int(v) for k, v in df["东财评级"].value_counts().items()}
+    except Exception:
+        pass
+
+    # 一致预期方向：近前瞻年 EPS 按报告日期趋势（新报告 vs 旧报告）
+    revision_dir = "数据不足"
+    try:
+        this_yr = today_date().year
+        fwd_cols = [c for c in df.columns if re.match(r"^\d{4}-盈利预测-收益$", str(c))]
+        near = None
+        for c in sorted(fwd_cols):
+            y = int(re.match(r"^(\d{4})", c).group(1))
+            if y >= this_yr:
+                near = c
+                break
+        if near:
+            pairs = []
+            for _, r in df.iterrows():
+                e = safe_float(r.get(near))
+                d = str(r.get("日期"))
+                if e is not None and len(d) >= 10:
+                    pairs.append((d, e))
+            pairs.sort()
+            if len(pairs) >= 4:
+                h = len(pairs) // 2
+                old = sum(x[1] for x in pairs[:h]) / h
+                new = sum(x[1] for x in pairs[h:]) / (len(pairs) - h)
+                revision_dir = ("上调" if new > old * 1.02 else "下调" if new < old * 0.98 else "持平")
+    except Exception:
+        pass
+
+    # 目标价中枢（近 days 天机构评级明细）
+    tp_median, tp_n = None, 0
+    try:
+        rec = _ak_call(ak.stock_institute_recommend_detail, symbol=s)
+        rec = rec[rec["股票代码"].astype(str) == s]      # 防 akshare 忽略 symbol 返回全市场表(污染中枢)
+        rec = rec[rec["评级日期"].astype(str) >= cut90]
+        tps = [safe_float(x) for x in rec["目标价"] if safe_float(x)]
+        if tps:
+            tps.sort()
+            tp_median, tp_n = round(tps[len(tps) // 2], 2), len(tps)
+    except Exception:
+        pass
+
+    latest = []
+    for _, r in df.sort_values("日期", ascending=False).head(8).iterrows():
+        latest.append({"org": r.get("机构"), "rating": r.get("东财评级"),
+                       "title": r.get("报告名称"), "date": str(r.get("日期")),
+                       "pdf": r.get("报告PDF链接")})
+    return {"code": s, "name": name, "source": "akshare:东财研报+机构评级",
+            "count_total": len(df), "count_30d": count_30d, "count_90d": count_90d,
+            "crowding": crowding, "rating_dist": rating_dist,
+            "target_price_median": tp_median, "target_n": tp_n,
+            "revision_dir": revision_dir, "latest": latest}
+
+
+# ============================================================
+# 命令行入口
+# ============================================================
+
+def _print(obj):
+    if isinstance(obj, pd.DataFrame):
+        print(obj.to_string())
+    else:
+        print(json.dumps(obj, ensure_ascii=False, default=str, indent=2))
+
+
+_DISPATCH = {
+    "kline": lambda a: get_kline(a).tail(10),
+    "klinepath": get_kline_path,
+    "valuation": get_valuation,
+    "financials": lambda a: get_financials(a, n=8),
+    "dupont": lambda a: get_dupont(a, n=4),
+    "profile": get_profile,
+    "peers": get_industry_peers,
+    "technical": get_technical,
+    "realtime": get_realtime,
+    "fundflow": get_fund_flow,
+    "north": lambda a: get_north_flow(),
+    "dragon": lambda a: get_dragon_tiger(),
+    "sector": lambda a: get_sector_flow(),
+    "news": get_news,
+    "macro": lambda a: get_macro_overseas(),
+    "profitcast": get_profit_forecast,
+    "reports": get_research_reports,
+    "ztpool": lambda a: get_limitup_pool(a),
+    "ztprev": lambda a: get_limitup_previous(a),
+    "ztzbgc": lambda a: get_limitup_zbgc(a),
+    "ztstrong": lambda a: get_limitup_strong(a),
+    "ztsubnew": lambda a: get_limitup_subnew(a),
+    "conceptflow": lambda a: get_concept_flow(a if a in ("即时", "3日排行", "5日排行", "10日排行", "20日排行") else "即时"),
+    "industryflow": lambda a: get_industry_flow(a if a in ("即时", "3日排行", "5日排行", "10日排行", "20日排行") else "即时"),
+}
+
+
+def _selftest(code):
+    print(f"\n{'#'*60}\n# data_fetch.py 自测 — {code}\n{'#'*60}")
+    # reliable commands first; profile/realtime skipped (hang-prone on win32: query_stock_industry all-stocks + akshare realtime)
+    test_order = ["valuation", "financials", "dupont", "technical", "klinepath", "profitcast", "reports", "fundflow"]
+    skip = {"profile", "realtime"}  # known hang-prone
+    for name in test_order:
+        if name in skip:
+            print(f"\n{'='*25} {name} SKIP (known hang-prone) {'='*25}")
+            continue
+        if name not in _DISPATCH:
+            print(f"\n{'='*25} {name} SKIP (not in dispatch) {'='*25}")
+            continue
+        print(f"\n{'='*25} {name} {'='*25}")
+        try:
+            fn = _DISPATCH[name]
+            _print(fn(code))
+        except Exception as e:
+            print(f"FAIL: {type(e).__name__}: {e}")
+
+
+def main():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    cmd = sys.argv[1]
+    arg = sys.argv[2] if len(sys.argv) > 2 else "600519"
+    try:
+        if cmd == "selftest":
+            _selftest(arg)
+        elif cmd in _DISPATCH:
+            _print(_DISPATCH[cmd](arg))
+        else:
+            print(f"未知命令: {cmd}\n可用: {list(_DISPATCH.keys())} / selftest")
+    finally:
+        bs_logout()
+
+
+if __name__ == "__main__":
+    main()

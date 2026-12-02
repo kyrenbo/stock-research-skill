@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stock-research-skill"
+version = "0.1.0"
+description = "A股个股投研 Agent Skill：数据工具层（baostock/akshare 多源取数）+ 方法论框架层 / A-share stock research Agent Skill"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "kyrenbo" }]
+keywords = ["agent-skill", "stock", "research", "a-share", "baostock", "akshare", "investment"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: MIT License",
+    "Natural Language :: Chinese (Simplified)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "ruff>=0.4"]
+# 数据源依赖（skill 运行时需要；CI 测试不需要）
+sources = ["baostock", "akshare", "pandas"]
+
+[project.urls]
+Homepage = "https://github.com/kyrenbo/stock-research-skill"
+Repository = "https://github.com/kyrenbo/stock-research-skill"
+
+[tool.ruff]
+line-length = 140
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "C4"]
+ignore = [
+    # 中文全角标点（，、（）等）为刻意使用
+    "RUF001", "RUF002", "RUF003",
+    # 数据层大量宽 except 是三级降级设计的一部分（捕获后返回"数据不可得"）
+    "BLE001", "E722",
+    # 数据层历史风格：lambda 冒号多语句、SIM105 原样保留，避免为 lint 重写取数逻辑
+    "E701", "E702", "SIM105",
+    "SIM108", "RUF046",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
