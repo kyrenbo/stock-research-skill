@@ -1,5 +1,6 @@
 """data_fetch.py 单元测试（全部不联网：只测纯函数、降级逻辑与 CLI 行为）"""
 import sys
+from typing import ClassVar
 from pathlib import Path
 
 import pytest
@@ -116,3 +117,65 @@ def test_repo_layout():
     assert refs, 'SKILL.md 中未发现文件引用'
     for ref in refs:
         assert (root / ref).exists(), f'SKILL.md 引用了不存在的文件: {ref}'
+
+
+class TestDragonTigerSummary:
+    """龙虎榜聚合（v0.2.0 数据层增强 1/3）"""
+
+    ROWS: ClassVar[list] = [
+        {'序号': 1, '代码': '600519', '名称': 'A', '龙虎榜净买额': 15000.0,
+         '龙虎榜净买额占比': 5.0, '龙虎榜成交额': 99999.0},
+        {'序号': 2, '代码': '000001', '名称': 'B', '龙虎榜净买额': 30000.0,
+         '龙虎榜净买额占比': 3.0, '龙虎榜成交额': 88888.0},
+        {'序号': 3, '代码': '600519', '名称': 'A', '龙虎榜净买额': -5000.0,
+         '龙虎榜净买额占比': 2.0, '龙虎榜成交额': 77777.0},   # 同标的二次上榜
+        {'序号': 4, '代码': '300750', '名称': 'C', '龙虎榜净买额': '20000.5',
+         '龙虎榜净买额占比': 1.0, '龙虎榜成交额': 66666.0},   # 字符串数字
+    ]
+
+    def test_aggregate_merges_by_code(self):
+        from data import data_fetch
+        result = data_fetch._aggregate_lhb_rows(self.ROWS, top=10)
+        by_code = {r['code']: r for r in result}
+        assert by_code['600519']['count'] == 2
+        assert by_code['600519']['net_buy_sum'] == 10000.0   # 15000 + (-5000)
+        assert by_code['300750']['net_buy_sum'] == 20000.5   # 字符串转数值
+
+    def test_sorted_by_net_desc_and_top_cut(self):
+        from data import data_fetch
+        result = data_fetch._aggregate_lhb_rows(self.ROWS, top=2)
+        nets = [r['net_buy_sum'] for r in result]
+        assert nets == sorted(nets, reverse=True)
+        assert len(result) == 2
+        assert result[0]['code'] == '000001'   # 30000 最大
+
+    def test_percent_column_not_mistaken_as_net(self):
+        """占比列含'净买额'字样，必须被排除（防重复累加）"""
+        from data import data_fetch
+        result = data_fetch._aggregate_lhb_rows(self.ROWS, top=10)
+        assert result[0]['net_buy_sum'] == 30000.0   # 若误加占比会翻倍
+
+    def test_unmatched_code_row_skipped(self):
+        from data import data_fetch
+        result = data_fetch._aggregate_lhb_rows([{'序号': 1, '名称': 'X', '龙虎榜净买额': 1.0}], top=5)
+        assert result == []
+
+    def test_summary_degrades_when_source_fails(self, monkeypatch):
+        """akshare 不可得时 summary 返回空且带说明，绝不抛异常"""
+        from data import data_fetch
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
+                            lambda trade_date=None: {'date': '20261203',
+                                                     'error': '数据不可得(akshare)'})
+        r = data_fetch.get_dragon_tiger_summary('20261203')
+        assert r['summary'] == [] and '不可得' in r['note']
+
+    def test_summary_happy_path(self, monkeypatch):
+        from data import data_fetch
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
+                            lambda trade_date=None: {'date': '20261203', 'source': 'akshare',
+                                                     'count': 4, 'rows': self.ROWS,
+                                                     'columns': []})
+        r = data_fetch.get_dragon_tiger_summary('20261203', top=2)
+        assert r['raw_count'] == 4
+        assert len(r['summary']) == 2
+        assert r['summary'][0]['code'] == '000001'
