@@ -593,6 +593,53 @@ def get_dragon_tiger(trade_date=None):
         return {"date": d, "error": "数据不可得(akshare)", "detail": str(e)}
 
 
+def _pick_column(row: dict, must_have: tuple, exclude: tuple = ()) -> object:
+    """按关键词容错取列值（akshare 列名常随版本变动）"""
+    for k, v in row.items():
+        if all(w in k for w in must_have) and not any(w in k for w in exclude):
+            return v
+    return None
+
+
+def _aggregate_lhb_rows(rows: list, top: int = 10) -> list:
+    """龙虎榜原始行按标的聚合：上榜次数 + 净买额合计，按净买额降序。
+
+    纯函数（不联网），单测覆盖。
+    """
+    agg = {}
+    for row in rows:
+        code = str(_pick_column(row, ('代码',)) or _pick_column(row, ('code',)) or '').strip()
+        if not code:
+            continue
+        name = _pick_column(row, ('名称',)) or ''
+        net = safe_float(_pick_column(row, ('净买额',), exclude=('占比', '成交')))
+        info = agg.setdefault(code, {'code': code, 'name': str(name),
+                                     'count': 0, 'net_buy_sum': 0.0})
+        info['count'] += 1
+        if net is not None:
+            info['net_buy_sum'] += net
+    ranked = sorted(agg.values(), key=lambda x: x['net_buy_sum'], reverse=True)
+    return ranked[:top]
+
+
+def get_dragon_tiger_summary(trade_date=None, top: int = 10) -> dict:
+    """龙虎榜聚合摘要：按标的汇总上榜次数与净买入合计，输出 TOP 净买榜。
+
+    单日单标的可上榜多次（不同上榜原因），summary 按 code 合并计数。
+    """
+    raw = get_dragon_tiger(trade_date)
+    if 'rows' not in raw or not raw['rows']:
+        return {**raw, 'summary': [], 'note': '原始数据不可得，无法聚合'}
+    summary = _aggregate_lhb_rows(raw['rows'], top=top)
+    return {
+        'date': raw.get('date'),
+        'source': raw.get('source'),
+        'raw_count': raw.get('count', len(raw['rows'])),
+        'summary': summary,
+        'note': f'按标的聚合，TOP{top} 净买额降序；净买额单位与 akshare 原始列一致',
+    }
+
+
 def get_sector_flow(top=15):
     """板块资金流（行业）。akshare 失败 → 标注"""
     try:
