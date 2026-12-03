@@ -134,7 +134,6 @@ class TestDragonTigerSummary:
     ]
 
     def test_aggregate_merges_by_code(self):
-        from data import data_fetch
         result = data_fetch._aggregate_lhb_rows(self.ROWS, top=10)
         by_code = {r['code']: r for r in result}
         assert by_code['600519']['count'] == 2
@@ -142,7 +141,6 @@ class TestDragonTigerSummary:
         assert by_code['300750']['net_buy_sum'] == 20000.5   # 字符串转数值
 
     def test_sorted_by_net_desc_and_top_cut(self):
-        from data import data_fetch
         result = data_fetch._aggregate_lhb_rows(self.ROWS, top=2)
         nets = [r['net_buy_sum'] for r in result]
         assert nets == sorted(nets, reverse=True)
@@ -151,18 +149,15 @@ class TestDragonTigerSummary:
 
     def test_percent_column_not_mistaken_as_net(self):
         """占比列含'净买额'字样，必须被排除（防重复累加）"""
-        from data import data_fetch
         result = data_fetch._aggregate_lhb_rows(self.ROWS, top=10)
         assert result[0]['net_buy_sum'] == 30000.0   # 若误加占比会翻倍
 
     def test_unmatched_code_row_skipped(self):
-        from data import data_fetch
         result = data_fetch._aggregate_lhb_rows([{'序号': 1, '名称': 'X', '龙虎榜净买额': 1.0}], top=5)
         assert result == []
 
     def test_summary_degrades_when_source_fails(self, monkeypatch):
         """akshare 不可得时 summary 返回空且带说明，绝不抛异常"""
-        from data import data_fetch
         monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
                             lambda trade_date=None: {'date': '20261203',
                                                      'error': '数据不可得(akshare)'})
@@ -170,7 +165,6 @@ class TestDragonTigerSummary:
         assert r['summary'] == [] and '不可得' in r['note']
 
     def test_summary_happy_path(self, monkeypatch):
-        from data import data_fetch
         monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
                             lambda trade_date=None: {'date': '20261203', 'source': 'akshare',
                                                      'count': 4, 'rows': self.ROWS,
