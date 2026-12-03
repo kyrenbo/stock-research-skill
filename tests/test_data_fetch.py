@@ -1,7 +1,7 @@
 """data_fetch.py 单元测试（全部不联网：只测纯函数、降级逻辑与 CLI 行为）"""
 import sys
-from typing import ClassVar
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
