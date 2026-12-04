@@ -25,12 +25,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      # 单元测试不联网、不需要数据源，只装 pandas + dev 工具
       - name: Install
-        run: python -m pip install pandas pytest ruff
+        run: python -m pip install cryptography pytest pytest-cov ruff
 
       - name: Lint (ruff)
         run: ruff check .
 
-      - name: Run tests
-        run: pytest tests/ -v
+      # 数据层测试全部不联网，coverage 反映的是纯逻辑覆盖
+      - name: Run tests with coverage
+        run: pytest tests/ -v --cov=data_fetch --cov-report=term-missing
+
+      - name: Coverage summary
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: pytest tests/ -q --cov=data_fetch --cov-report=xml

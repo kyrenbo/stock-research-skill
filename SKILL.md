@@ -5,6 +5,21 @@ description: A股个股投研 skill——"先跑数据再下判断"的评估流�
 
 # Stock Research — A股个股投研 skill
 
+## ⚡ Quick Reference（速查卡）
+
+| 要做的事 | 命令/文档 |
+| --- | --- |
+| 取估值（PE/PB 分位） | `python data/data_fetch.py valuation <代码>` |
+| 取技术面（MA/RSI/MACD） | `python data/data_fetch.py technical <代码>` |
+| 取一致预期与研报 | `profitcast` / `reports` |
+| 判断今天是啥日子 | `check_date`（MCP 工具或 data 层） |
+| 评估个股（主线） | `pipeline/lightweight.md`（9 步）· 深档 `pipeline/deep.md` |
+| 市场阶段定仓位 | `framework/regime-playbook.md` |
+| 行业扫描 | `framework/industry-scanning.md` |
+| 数据不可得时 | 标 `[数据不可得]`，**严禁编造**（见数据纪律） |
+
+> 完整命令实测状态见 `data/data_sources.md`；数据纪律七条见下文——违反任何一条 = 分析无效。
+
 ## 定位
 
 自包含、可移植的个股投研 skill：**数据工具层（Python，模型无关）+ 方法论框架层（Markdown）**。数据全部实时获取，不依赖任何本地数据库。
