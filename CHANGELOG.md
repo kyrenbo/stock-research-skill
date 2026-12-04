@@ -1,5 +1,11 @@
 # 更新日志
 
+## [Unreleased]
+
+### 新增
+- CI 加入 pytest-cov 覆盖率报告（数据层纯逻辑与降级路径覆盖可视化）
+- SKILL.md 顶部 quick reference 速查卡
+
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 ## [0.2.0] - 2026-12-04
