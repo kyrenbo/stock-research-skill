@@ -212,3 +212,56 @@ class TestNorthFlowSeries:
                             lambda days: {'error': '数据不可得(akshare)'})
         r = get_north_flow_series()
         assert r['series'] == [] and '不可得' in r['note']
+
+
+class TestDragonTigerMultiDay:
+    """跨日龙虎榜聚合（v0.3.0 分析增强 1/3）"""
+
+    DAY1: ClassVar[list] = [
+        {'代码': '600519', '名称': 'A', '龙虎榜净买额': 10000.0},
+        {'代码': '000001', '名称': 'B', '龙虎榜净买额': 5000.0},
+    ]
+    DAY2: ClassVar[list] = [
+        {'代码': '600519', '名称': 'A', '龙虎榜净买额': 8000.0},
+        {'代码': '300750', '名称': 'C', '龙虎榜净买额': 6000.0},
+    ]
+
+    def test_multiday_merge_by_code(self):
+        from data_fetch import _aggregate_lhb_multiday
+        result = _aggregate_lhb_multiday([self.DAY1, self.DAY2], top=10)
+        by_code = {r['code']: r for r in result}
+        assert by_code['600519']['count'] == 2          # 跨日累计
+        assert by_code['600519']['net_buy_sum'] == 18000.0
+
+    def test_sorted_and_top(self):
+        from data_fetch import _aggregate_lhb_multiday
+        result = _aggregate_lhb_multiday([self.DAY1, self.DAY2], top=2)
+        assert [r['code'] for r in result] == ['600519', '300750']
+
+    def test_empty_days_degrade(self):
+        from data_fetch import _aggregate_lhb_multiday
+        assert _aggregate_lhb_multiday([[], []]) == []
+
+    def test_wrapper_collects_days(self, monkeypatch):
+        """包装函数逐日取数并汇总 days_with_data"""
+        from data_fetch import get_dragon_tiger_multi_day
+        calls = []
+
+        def fake_raw(trade_date=None):
+            calls.append(trade_date)
+            if len(calls) == 1:   # 第一天有数据
+                return {'date': trade_date, 'rows': self.DAY1}
+            return {'date': trade_date, 'error': '数据不可得'}   # 其余失败
+
+        monkeypatch.setattr('data_fetch.get_dragon_tiger', fake_raw)
+        r = get_dragon_tiger_multi_day(days=3)
+        assert r['days'] == 3
+        assert len(r['days_with_data']) == 1
+        assert r['summary'][0]['net_buy_sum'] == 10000.0
+
+    def test_wrapper_all_days_empty(self, monkeypatch):
+        from data_fetch import get_dragon_tiger_multi_day
+        monkeypatch.setattr('data_fetch.get_dragon_tiger',
+                            lambda trade_date=None: {'error': 'x'})
+        r = get_dragon_tiger_multi_day(days=2)
+        assert r['summary'] == [] and '无龙虎榜数据' in r['note']
