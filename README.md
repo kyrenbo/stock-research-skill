@@ -76,6 +76,7 @@ python data/data_fetch.py selftest sh.600519    # 一键自测全部命令
 | `get_research_reports(code)` | 研报数量 + 评级分布 + 拥挤度 | akshare |
 | `get_north_flow_series(days)` | 北向资金逐日净流入序列 + 均值 | akshare |
 | `get_dragon_tiger_summary(date, top)` | 龙虎榜按标的聚合（净买 TOP） | akshare |
+| `get_dragon_tiger_multi_day(days, top)` | 跨日龙虎榜聚合（反复被关照的标的） | akshare |
 | `get_concept_flow()` / `get_industry_flow()` | 同花顺概念/行业资金流 | akshare |
 | `get_sector_flow(top)` | 板块资金流排行 | akshare |
 
