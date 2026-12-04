@@ -2,6 +2,17 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.2.0] - 2026-12-04
+
+主题发布：「数据层增强」。
+
+### 新增
+- **get_dragon_tiger_summary**：龙虎榜按标的聚合（上榜次数 + 净买额合计 TOP，容错取列、排除占比列）
+- **get_north_flow_series**：北向资金逐日净流入序列（升序 + 区间均值，缺失项标 None）
+- README 新增「数据层函数一览表」（11 个函数 × 用途 × 数据源）
+
+[0.2.0]: https://github.com/kyrenbo/stock-research-skill/compare/v0.1.0...v0.2.0
+
 ## [0.1.0] - 2026-12-02
 
 首个开源版本。

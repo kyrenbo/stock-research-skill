@@ -63,6 +63,24 @@ python data/data_fetch.py selftest sh.600519    # 一键自测全部命令
 
 每次评估的强制前置：`framework/regime-playbook.md` 市场阶段判定 → 仓位闸门（满仓/半仓/3成/空仓）。
 
+## 📊 数据层函数一览
+
+| 函数 | 用途 | 数据源 |
+| --- | --- | --- |
+| `get_valuation(code)` | PE/PB/PS + 历史分位（5 年） | baostock |
+| `get_financials(code)` | 季度财务指标 + 毛利/净利趋势 | baostock |
+| `get_dupont(code)` | 杜邦分析（ROE 分解） | baostock |
+| `get_kline_path(code, days)` | K 线路径 + 涨停标记 + 换手 | baostock |
+| `get_technical(code)` | MA5/20/60 + RSI + MACD + 布林 | baostock |
+| `get_profit_forecast(code)` | 机构一致预期净利 + CAGR | akshare |
+| `get_research_reports(code)` | 研报数量 + 评级分布 + 拥挤度 | akshare |
+| `get_north_flow_series(days)` | 北向资金逐日净流入序列 + 均值 | akshare |
+| `get_dragon_tiger_summary(date, top)` | 龙虎榜按标的聚合（净买 TOP） | akshare |
+| `get_concept_flow()` / `get_industry_flow()` | 同花顺概念/行业资金流 | akshare |
+| `get_sector_flow(top)` | 板块资金流排行 | akshare |
+
+所有函数遵循统一契约：标准 schema、三级降级、失败返回空 + 标注"数据不可得"，绝不抛异常中断调用方。各命令实测状态见 [data/data_sources.md](data/data_sources.md)。
+
 ## 🧪 开发与测试
 
 ```bash
