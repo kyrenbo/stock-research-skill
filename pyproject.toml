@@ -27,9 +27,10 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0", "ruff>=0.4"]
-# 数据源依赖（skill 运行时需要；CI 测试不需要）
-sources = ["baostock", "akshare", "pandas"]
+dev = ["pytest>=7.0", "pytest-cov>=4.0", "pytest-timeout>=2.2", "ruff>=0.4",
+       "pandas>=1.5"]
+# 数据源依赖（skill 运行时需要；baostock/akshare 不进 dev——CI 不联网）
+sources = ["baostock", "akshare"]
 
 [project.urls]
 Homepage = "https://github.com/kyrenbo/stock-research-skill"
