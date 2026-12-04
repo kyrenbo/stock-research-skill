@@ -173,3 +173,42 @@ class TestDragonTigerSummary:
         assert r['raw_count'] == 4
         assert len(r['summary']) == 2
         assert r['summary'][0]['code'] == '000001'
+
+
+class TestNorthFlowSeries:
+    """北向资金按日序列（v0.2.0 数据层增强 2/3）"""
+
+    ROWS: ClassVar[list] = [
+        {'日期': '2026-12-02', '当日成交净买额': 55.5, '净买额占比': 1.1},
+        {'日期': '2026-12-01', '当日成交净买额': -12.3, '净买额占比': 0.5},
+        {'日期': '2026-12-03', '当日成交净买额': 80.0, '净买额占比': 2.0},
+        {'日期': '2026-12-04', '无净买列': None},   # 缺失项
+    ]
+
+    def test_series_sorted_asc_and_net_extracted(self, monkeypatch):
+        from data_fetch import get_north_flow_series
+        monkeypatch.setattr('data_fetch.get_north_flow',
+                            lambda days: {'source': 'akshare', 'rows': self.ROWS})
+        r = get_north_flow_series(days=4)
+        dates = [x['date'] for x in r['series']]
+        assert dates == sorted(dates)                       # 升序
+        nets = {x['date']: x['net_buy'] for x in r['series']}
+        assert nets['2026-12-01'] == -12.3
+        assert nets['2026-12-02'] == 55.5
+        assert nets['2026-12-04'] is None                   # 缺失标 None
+        assert r['mean_net_buy'] == round((-12.3 + 55.5 + 80.0) / 3, 2)
+
+    def test_percent_column_excluded(self, monkeypatch):
+        """占比列含'净买'字样，必须排除"""
+        from data_fetch import get_north_flow_series
+        monkeypatch.setattr('data_fetch.get_north_flow',
+                            lambda days: {'source': 'akshare', 'rows': [self.ROWS[0]]})
+        r = get_north_flow_series(days=1)
+        assert r['series'][0]['net_buy'] == 55.5            # 若误加占比会变 56.6
+
+    def test_degrades_when_source_fails(self, monkeypatch):
+        from data_fetch import get_north_flow_series
+        monkeypatch.setattr('data_fetch.get_north_flow',
+                            lambda days: {'error': '数据不可得(akshare)'})
+        r = get_north_flow_series()
+        assert r['series'] == [] and '不可得' in r['note']

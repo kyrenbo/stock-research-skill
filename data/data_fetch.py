@@ -582,6 +582,34 @@ def get_north_flow(days=5):
                 "fallback": "用 WebSearch 搜'北向资金今日净流入'"}
 
 
+def get_north_flow_series(days: int = 10, symbol: str = "沪股通") -> dict:
+    """北向资金按日序列：逐日净流入列表（升序，最新在后）。
+
+    基于 get_north_flow 的原始数据做时间序列整理，便于画趋势/算均值。
+    """
+    raw = get_north_flow(days=days)
+    if "rows" not in raw or not raw["rows"]:
+        return {**raw, "series": [], "note": "原始数据不可得，无法生成序列"}
+
+    series = []
+    for row in raw["rows"]:
+        date = _pick_column(row, ("日期",)) or _pick_column(row, ("date",))
+        net = safe_float(_pick_column(row, ("净买",), exclude=("占比",)))
+        if date is None:
+            continue
+        series.append({"date": str(date), "net_buy": net})
+
+    series.sort(key=lambda x: x["date"])
+    valid = [x["net_buy"] for x in series if x["net_buy"] is not None]
+    return {
+        "symbol": symbol,
+        "days": days,
+        "series": series,
+        "mean_net_buy": round(sum(valid) / len(valid), 2) if valid else None,
+        "note": "净买额单位与 akshare 原始列一致；None 表示当日数据缺失",
+    }
+
+
 def get_dragon_tiger(trade_date=None):
     """龙虎榜。akshare 失败 → 标注"""
     d = (trade_date or today_str()).replace("-", "")
