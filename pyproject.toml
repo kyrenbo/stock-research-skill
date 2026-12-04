@@ -32,6 +32,11 @@ dev = ["pytest>=7.0", "pytest-cov>=4.0", "pytest-timeout>=2.2", "ruff>=0.4",
 # 数据源依赖（skill 运行时需要；baostock/akshare 不进 dev——CI 不联网）
 sources = ["baostock", "akshare"]
 
+# 本仓库是 Skill 项目（SKILL.md + data/ + tests/），不是可安装的 Python 包——
+# 显式声明零包以消除 setuptools flat-layout 自动发现的顶层多目录歧义
+[tool.setuptools]
+packages = []
+
 [project.urls]
 Homepage = "https://github.com/kyrenbo/stock-research-skill"
 Repository = "https://github.com/kyrenbo/stock-research-skill"
