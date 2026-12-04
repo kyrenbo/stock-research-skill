@@ -650,6 +650,44 @@ def _aggregate_lhb_rows(rows: list, top: int = 10) -> list:
     return ranked[:top]
 
 
+def _aggregate_lhb_multiday(days: list, top: int = 10) -> list:
+    """跨日龙虎榜聚合：对多日原始行按标的合并（纯函数，单测覆盖）。
+
+    Args:
+        days: 每日原始行列表的列表（如 [day1_rows, day2_rows, ...]）
+        top: 按净买额合计降序截断
+    """
+    merged = []
+    for day_rows in days:
+        merged.extend(day_rows)
+    return _aggregate_lhb_rows(merged, top=top)
+
+
+def get_dragon_tiger_multi_day(days: int = 3, top: int = 10) -> dict:
+    """近 N 日龙虎榜跨日聚合：按标的汇总上榜次数与净买入合计。
+
+    单日上榜多次（不同上榜原因）会合并；跨日重复上榜同样合并，
+    用于识别"反复被资金关照"的标的。
+    """
+    all_rows = []
+    day_sources = []
+    for offset in range(days):
+        trade_date = (today_date() - timedelta(days=offset)).isoformat().replace("-", "")
+        raw = get_dragon_tiger(trade_date)
+        if raw.get('rows'):
+            all_rows.extend(raw['rows'])
+            day_sources.append(raw['date'])
+    if not all_rows:
+        return {'days': days, 'days_with_data': [], 'summary': [],
+                'note': '近 N 日均无龙虎榜数据（节假日或源不可得）'}
+    return {
+        'days': days,
+        'days_with_data': sorted(day_sources),
+        'summary': _aggregate_lhb_multiday(all_rows, top=top),
+        'note': '跨日聚合：count=上榜次数（跨日累计），net_buy_sum=区间净买额合计',
+    }
+
+
 def get_dragon_tiger_summary(trade_date=None, top: int = 10) -> dict:
     """龙虎榜聚合摘要：按标的汇总上榜次数与净买入合计，输出 TOP 净买榜。
 
