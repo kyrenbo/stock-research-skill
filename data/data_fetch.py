@@ -683,7 +683,8 @@ def get_dragon_tiger_multi_day(days: int = 3, top: int = 10) -> dict:
     return {
         'days': days,
         'days_with_data': sorted(day_sources),
-        'summary': _aggregate_lhb_multiday(all_rows, top=top),
+        # all_rows 已是展平的行列表，按单日组形式传入聚合
+        'summary': _aggregate_lhb_multiday([all_rows], top=top),
         'note': '跨日聚合：count=上榜次数（跨日累计），net_buy_sum=区间净买额合计',
     }
 
