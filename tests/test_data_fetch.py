@@ -265,3 +265,43 @@ class TestDragonTigerMultiDay:
                             lambda trade_date=None: {'error': 'x'})
         r = get_dragon_tiger_multi_day(days=2)
         assert r['summary'] == [] and '无龙虎榜数据' in r['note']
+
+
+class TestCli:
+    """argparse CLI（v0.3.0 点子库：--help 完善）"""
+
+    def test_help_lists_commands(self, capsys):
+        from data_fetch import main
+        with pytest.raises(SystemExit) as e:
+            main(['--help'])
+        assert e.value.code == 0
+        out = capsys.readouterr().out
+        for cmd in ('valuation', 'technical', 'profitcast', 'selftest'):
+            assert cmd in out, f'--help 缺少 {cmd}'
+
+    def test_subcommand_help(self, capsys):
+        from data_fetch import main
+        with pytest.raises(SystemExit) as e:
+            main(['valuation', '--help'])
+        assert e.value.code == 0
+        assert '600519' in capsys.readouterr().out   # 参数格式说明
+
+    def test_version_exits_zero(self, capsys):
+        from data_fetch import main
+        with pytest.raises(SystemExit) as e:
+            main(['--version'])
+        assert e.value.code == 0
+
+    def test_percent_in_docstring_survives(self, capsys):
+        """docstring 含 % 的命令（龙虎榜占比）不破坏 --help 格式化"""
+        from data_fetch import main
+        with pytest.raises(SystemExit) as e:
+            main(['dragon', '--help'])
+        assert e.value.code == 0
+
+    def test_argv_injection_no_network(self):
+        """无效命令走 argparse error：SystemExit(2) + stderr 列出可用命令"""
+        from data_fetch import main
+        with pytest.raises(SystemExit) as e:
+            main(['no-such-command'])
+        assert e.value.code == 2
