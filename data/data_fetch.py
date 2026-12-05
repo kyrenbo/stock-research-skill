@@ -26,6 +26,7 @@ data_fetch.py — 统一投研数据层（多源实时取数，不落库）
   python data_fetch.py reports 600519        # 研报覆盖度/评级/目标价/预期方向
 """
 
+import argparse
 import json
 import math
 import re
@@ -1106,16 +1107,45 @@ def _selftest(code):
             print(f"FAIL: {type(e).__name__}: {e}")
 
 
-def main():
+def build_arg_parser() -> argparse.ArgumentParser:
+    """构建 CLI 参数解析器（argparse 化：子命令帮助/参数说明/--version）"""
+    parser = argparse.ArgumentParser(
+        prog="data_fetch",
+        description="统一投研数据层——多源实时取数（baostock 主源 + akshare 补充），"
+                    "标准 schema、三级降级、绝不抛异常中断",
+        epilog="数据不可得时返回空结果并标注，属预期行为。全部命令实测状态见 data_sources.md",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--version", action="version", version="data_fetch 0.3.0")
+    sub = parser.add_subparsers(dest="command", metavar="命令")
+
+    def _add(name, help_text, arg_help="股票代码（baostock 格式或 6 位，如 600519 / sh.600519）"):
+        # docstring 可能含 %（占比字样），argparse help 走 % 格式化需转义
+        p = sub.add_parser(name, help=help_text.replace("%", "%%"))
+        p.add_argument("symbol", nargs="?", default="600519", help=arg_help)
+        return p
+
+    for _cmd_name, _func in _DISPATCH.items():
+        _add(_cmd_name, (_func.__doc__ or _cmd_name).strip().splitlines()[0])
+    _p_selftest = sub.add_parser("selftest", help="一键自测（除 profile/realtime 外全部命令）")
+    _p_selftest.add_argument("symbol", nargs="?", default="600519",
+                             help="自测用股票代码（默认 600519）")
+    return parser
+
+
+def main(argv: list | None = None):
+    """CLI 入口。argv 可注入（测试用），默认取 sys.argv[1:]"""
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
-        print(__doc__)
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help()
         return
-    cmd = sys.argv[1]
-    arg = sys.argv[2] if len(sys.argv) > 2 else "600519"
+    cmd = args.command
+    arg = args.symbol
     try:
         if cmd == "selftest":
             _selftest(arg)

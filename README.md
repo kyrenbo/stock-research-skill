@@ -82,6 +82,16 @@ python data/data_fetch.py selftest sh.600519    # 一键自测全部命令
 
 所有函数遵循统一契约：标准 schema、三级降级、失败返回空 + 标注"数据不可得"，绝不抛异常中断调用方。各命令实测状态见 [data/data_sources.md](data/data_sources.md)。
 
+## 💻 数据层 CLI
+
+数据层自带完善的命令行帮助（argparse）：
+
+```bash
+python data/data_fetch.py --help          # 全部命令与说明
+python data/data_fetch.py valuation -h    # 单命令参数说明
+python data_fetch.py --version
+```
+
 ## 🧪 开发与测试
 
 ```bash
