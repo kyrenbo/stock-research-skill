@@ -26,9 +26,9 @@ data_fetch.py — 统一投研数据层（多源实时取数，不落库）
   python data_fetch.py reports 600519        # 研报覆盖度/评级/目标价/预期方向
 """
 
+import argparse
 import json
 import math
-import argparse
 import re
 import sys
 import threading
