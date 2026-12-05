@@ -267,7 +267,7 @@ class TestDragonTigerMultiDay:
         assert r['summary'] == [] and '无龙虎榜数据' in r['note']
 
 
-class TestCli:
+class TestArgparseCli:
     """argparse CLI（v0.3.0 点子库：--help 完善）"""
 
     def test_help_lists_commands(self, capsys):
