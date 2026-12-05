@@ -1133,7 +1133,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list | None = None):
+def main(argv=None):
     """CLI 入口。argv 可注入（测试用），默认取 sys.argv[1:]"""
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
