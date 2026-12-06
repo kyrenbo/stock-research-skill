@@ -15,6 +15,7 @@ description: A股个股投研 skill——"先跑数据再下判断"的评估流�
 | 判断今天是啥日子 | `check_date`（MCP 工具或 data 层） |
 | 评估个股（主线） | `pipeline/lightweight.md`（9 步）· 深档 `pipeline/deep.md` |
 | 市场阶段定仓位 | `framework/regime-playbook.md` |
+| 全部方法论文档索引 | `framework/INDEX.md`（由 docs/generate_index.py 生成） |
 | 行业扫描 | `framework/industry-scanning.md` |
 | 数据不可得时 | 标 `[数据不可得]`，**严禁编造**（见数据纪律） |
 
