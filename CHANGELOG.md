@@ -5,6 +5,7 @@
 ### 新增
 - CI 加入 pytest-cov 覆盖率报告（数据层纯逻辑与降级路径覆盖可视化）
 - SKILL.md 顶部 quick reference 速查卡
+- **framework 方法论索引**：INDEX.md + docs/generate_index.py 生成脚本（新文档自动纳入索引校验）
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
