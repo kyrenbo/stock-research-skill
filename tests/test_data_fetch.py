@@ -322,8 +322,7 @@ class TestFrameworkIndex:
 
     def test_generate_script_idempotent(self, tmp_path):
         """生成脚本重复运行输出一致（幂等）"""
-        import subprocess
-        gen = root = Path(__file__).resolve().parent.parent / 'docs' / 'generate_index.py'
+        gen = Path(__file__).resolve().parent.parent / 'docs' / 'generate_index.py'
         if not gen.exists():
             gen = Path(__file__).resolve().parent.parent / 'framework' / 'INDEX.md'
         # 直接调用主仓库的生成逻辑太重，这里验证 INDEX.md 存在且含链接
