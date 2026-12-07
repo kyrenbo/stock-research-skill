@@ -1180,6 +1180,25 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     for _cmd_name, _func in _DISPATCH.items():
         _add(_cmd_name, (_func.__doc__ or _cmd_name).strip().splitlines()[0])
+
+    # 参数透传增强：为有可选参数的 impl 暴露 CLI 选项（impl 签名早已支持，
+    # 此前 dispatch 只透传 symbol，历史行情/龙虎榜日期/北向序列形同虚设）
+    sub.choices["kline"].add_argument(
+        "--start", default=None, help="开始日期 YYYY-MM-DD（默认近 40 交易日）")
+    sub.choices["kline"].add_argument(
+        "--end", default=None, help="结束日期 YYYY-MM-DD（默认今天）")
+    sub.choices["kline"].add_argument(
+        "--adjust", choices=["1", "2", "3"], default="2",
+        help="复权：1 后复权 / 2 前复权（默认）/ 3 不复权")
+    sub.choices["dragon"].add_argument(
+        "--date", default=None, help=" trade_date YYYY-MM-DD（默认今天；历史榜单回看）")
+    sub.choices["north"].add_argument(
+        "--days", type=int, default=5, help="回看天数（默认 5）")
+    sub.choices["north"].add_argument(
+        "--symbol", default="沪股通", help="北向通道：沪股通 / 深股通")
+    sub.choices["north"].add_argument(
+        "--series", action="store_true", help="输出逐日序列（默认输出近 N 日净流入汇总）")
+
     _p_selftest = sub.add_parser("selftest", help="一键自测（除 profile/realtime 外全部命令）")
     _p_selftest.add_argument("symbol", nargs="?", default="600519",
                              help="自测用股票代码（默认 600519）")
@@ -1203,6 +1222,17 @@ def main(argv=None):
         try:
             if cmd == "selftest":
                 _selftest(arg)
+            elif cmd == "kline":
+                if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
+                    raise InvalidSymbol(f"无法识别的股票代码: {arg}")
+                _print(get_kline(arg, args.start, args.end, args.adjust).tail(10))
+            elif cmd == "dragon":
+                _print(get_dragon_tiger(getattr(args, "date", None)))
+            elif cmd == "north":
+                if args.series:
+                    _print(get_north_flow_series(days=args.days, symbol=args.symbol))
+                else:
+                    _print(get_north_flow(days=args.days))
             elif cmd in _DISPATCH:
                 # 入口统一校验：吃代码的命令参数存在但无法识别时前置拦截
                 if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:

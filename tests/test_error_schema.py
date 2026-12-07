@@ -88,10 +88,13 @@ class TestCliErrorExits:
         assert payload == {'ok': True, 'symbol': 'sh600519'}
 
     def test_unexpected_exception_internal_payload(self, capsys, monkeypatch):
-        """意外异常兜底：internal 负载 + rc=1，不 dump 裸 traceback"""
-        def boom(a):
+        """意外异常兜底：internal 负载 + rc=1，不 dump 裸 traceback
+
+        kline 走参数透传分支（不走 _DISPATCH），mock 点在 get_kline 本身；
+        兜底逻辑对透传分支同样生效。"""
+        def boom(*a, **kw):
             raise RuntimeError('意外炸点')
-        monkeypatch.setitem(data_fetch._DISPATCH, 'kline', boom)
+        monkeypatch.setattr(data_fetch, 'get_kline', boom)
         with pytest.raises(SystemExit) as e:
             main(['kline', '600519'])
         assert e.value.code == 1
