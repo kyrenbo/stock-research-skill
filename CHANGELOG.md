@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 新增
+- **CLI 参数透传**：kline `--start/--end/--adjust`（历史区间+复权）、dragon `--date`（历史龙虎榜回看）、north `--days/--channel/--series`（北向序列）——impl 签名早已支持，此前 dispatch 只透传 symbol 导致历史回看形同虚设
 - **CLI 错误契约统一**：`{"error": {code, message, hint}}` 负载（6 种 code 各配可操作提示）+ 退出码契约（业务失败 rc=1、用法错误 rc=2）——裸 traceback 清零，agent 可编程解析（SKILL.md 已载契约表）
 - **InvalidSymbol 异常 + 入口前置校验**：吃代码的 13 个命令坏代码无网络请求即拦截；market 级/名字级命令正确豁免
 - CI 加入 pytest-cov 覆盖率报告（数据层纯逻辑与降级路径覆盖可视化）
