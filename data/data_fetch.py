@@ -60,6 +60,49 @@ class AkshareUnavailable(DataUnavailable):
     """akshare 调用失败（被封/网络/接口变更）"""
 
 
+class InvalidSymbol(ValueError):
+    """股票代码无法识别（非 6/0/3/8/4 开头或不含数字）"""
+
+
+# ============================================================
+# 统一错误负载（供 agent/脚本解析的机器可读契约）
+# 形如 {"error": {"code": ..., "message": ..., "hint": ...}}
+# ============================================================
+
+_ERROR_HINTS = {
+    'akshare_unavailable': '检查网络/是否被封；或 pip install --upgrade akshare 后重试',
+    'baostock_unavailable': 'pip install baostock 后重试（估值/财务/季频数据依赖它）',
+    'data_unavailable': '该数据当前无来源可用；可换命令或稍后重试',
+    'invalid_symbol': '示例：600519 / sh600519 / 600519.SH（沪 6 开头，深 0/3，北 8/4）',
+    'unknown_command': '运行 python data_fetch.py --help 查看全部子命令',
+    'internal': '请附上重试步骤提 issue：https://github.com/kyrenbo/stock-research-skill/issues',
+}
+
+
+def error_payload(code, message, hint=None):
+    """构造统一错误负载：{"error": {code, message, hint}}"""
+    return {'error': {
+        'code': code,
+        'message': str(message),
+        'hint': hint or _ERROR_HINTS.get(code, ''),
+    }}
+
+
+def format_error(exc):
+    """异常 → 统一错误负载（类型→code 映射收口在一处）"""
+    if isinstance(exc, AkshareUnavailable):
+        return error_payload('akshare_unavailable', exc)
+    if isinstance(exc, InvalidSymbol):
+        return error_payload('invalid_symbol', exc)
+    if isinstance(exc, DataUnavailable):
+        msg = str(exc)
+        code = 'baostock_unavailable' if 'baostock' in msg else 'data_unavailable'
+        return error_payload(code, msg)
+    if isinstance(exc, ValueError):
+        return error_payload('invalid_symbol', exc)
+    return error_payload('internal', f'{type(exc).__name__}: {exc}')
+
+
 # ============================================================
 # 工具函数
 # ============================================================
