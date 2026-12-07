@@ -106,6 +106,25 @@ python data/data_fetch.py selftest <代码>     # 一键自测（全部命令）
 
 设计原则：每函数返回标准 schema；三级降级，失败返回空 + 标"数据不可得"，**绝不抛异常中断**。实测命令状态表见 `data/data_sources.md`。
 
+### CLI 错误契约（agent 解析用）
+
+命令失败时 stdout 输出**第一个 JSON 文档**为统一错误负载，退出码非 0：
+
+```json
+{"error": {"code": "invalid_symbol", "message": "无法识别的股票代码: abc", "hint": "示例：600519 / sh600519 / 600519.SH（沪 6 开头，深 0/3，北 8/4）"}}
+```
+
+| code | 场景 | 处理建议 |
+|---|---|---|
+| `akshare_unavailable` | akshare 被封/网络/接口变更 | 升级 akshare 后重试 |
+| `baostock_unavailable` | baostock 未安装/登录失败 | `pip install baostock` |
+| `data_unavailable` | 多源皆失败 | 换命令或稍后重试 |
+| `invalid_symbol` | 代码无法识别（rc=1 前置拦截，无网络请求） | 按 hint 修正格式 |
+| `unknown_command` | 未知子命令（rc=2） | `--help` 查看 |
+| `internal` | 意外异常兜底 | 带 hint 里的 issue 链接反馈 |
+
+解析时用「首个 JSON 文档」语义（库级噪音可能跟在负载后）。
+
 ## 子命令路由
 
 | 命令 | 用途 | 详细模块 |
