@@ -45,6 +45,11 @@ python data/data_fetch.py technical <代码>    # MA5/20/60 + RSI + MACD + 布�
 python data/data_fetch.py profitcast <代码>   # 一致预期净利 + 机构数 + CAGR
 python data/data_fetch.py reports <代码>      # 研报数量 + 评级分布 + 拥挤度
 python data/data_fetch.py selftest <代码>     # 一键自测（全部命令）
+
+# 参数透传（历史回看类）
+python data/data_fetch.py kline <代码> --start 2026-01-01 --end 2026-06-30 --adjust 3
+python data/data_fetch.py dragon --date 2026-06-01    # 历史龙虎榜回看
+python data/data_fetch.py north --series --days 20 --channel 深股通
 ```
 
 **严禁**：跳过数据步骤直接搜分析结论；用"我觉得""大概率"替代数据。数据不可得 = 标 `[数据不可得]`，不是编造。
