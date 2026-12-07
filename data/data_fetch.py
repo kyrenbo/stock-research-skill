@@ -60,6 +60,49 @@ class AkshareUnavailable(DataUnavailable):
     """akshare 调用失败（被封/网络/接口变更）"""
 
 
+class InvalidSymbol(ValueError):
+    """股票代码无法识别（非 6/0/3/8/4 开头或不含数字）"""
+
+
+# ============================================================
+# 统一错误负载（供 agent/脚本解析的机器可读契约）
+# 形如 {"error": {"code": ..., "message": ..., "hint": ...}}
+# ============================================================
+
+_ERROR_HINTS = {
+    'akshare_unavailable': '检查网络/是否被封；或 pip install --upgrade akshare 后重试',
+    'baostock_unavailable': 'pip install baostock 后重试（估值/财务/季频数据依赖它）',
+    'data_unavailable': '该数据当前无来源可用；可换命令或稍后重试',
+    'invalid_symbol': '示例：600519 / sh600519 / 600519.SH（沪 6 开头，深 0/3，北 8/4）',
+    'unknown_command': '运行 python data_fetch.py --help 查看全部子命令',
+    'internal': '请附上重试步骤提 issue：https://github.com/kyrenbo/stock-research-skill/issues',
+}
+
+
+def error_payload(code, message, hint=None):
+    """构造统一错误负载：{"error": {code, message, hint}}"""
+    return {'error': {
+        'code': code,
+        'message': str(message),
+        'hint': hint or _ERROR_HINTS.get(code, ''),
+    }}
+
+
+def format_error(exc):
+    """异常 → 统一错误负载（类型→code 映射收口在一处）"""
+    if isinstance(exc, AkshareUnavailable):
+        return error_payload('akshare_unavailable', exc)
+    if isinstance(exc, InvalidSymbol):
+        return error_payload('invalid_symbol', exc)
+    if isinstance(exc, DataUnavailable):
+        msg = str(exc)
+        code = 'baostock_unavailable' if 'baostock' in msg else 'data_unavailable'
+        return error_payload(code, msg)
+    if isinstance(exc, ValueError):
+        return error_payload('invalid_symbol', exc)
+    return error_payload('internal', f'{type(exc).__name__}: {exc}')
+
+
 # ============================================================
 # 工具函数
 # ============================================================
@@ -1086,6 +1129,16 @@ _DISPATCH = {
     "industryflow": lambda a: get_industry_flow(a if a in ("即时", "3日排行", "5日排行", "10日排行", "20日排行") else "即时"),
 }
 
+# 不吃股票代码的命令（market 级/全局级）——代码校验跳过它们
+_NO_SYMBOL_CMDS = {"north", "dragon", "sector", "macro"}
+
+# 参数是概念/行业名或自带默认的命令——不是股票代码，不按代码格式校验
+_TAKES_NAME_CMDS = {"conceptflow", "industryflow", "ztpool", "ztprev",
+                    "ztzbgc", "ztstrong", "ztsubnew"}
+
+# 剩下的都是「给股票代码」的命令：CLI 入口统一做格式校验
+_NEEDS_SYMBOL = set(_DISPATCH) - _NO_SYMBOL_CMDS - _TAKES_NAME_CMDS
+
 
 def _selftest(code):
     print(f"\n{'#'*60}\n# data_fetch.py 自测 — {code}\n{'#'*60}")
@@ -1147,12 +1200,24 @@ def main(argv=None):
     cmd = args.command
     arg = args.symbol
     try:
-        if cmd == "selftest":
-            _selftest(arg)
-        elif cmd in _DISPATCH:
-            _print(_DISPATCH[cmd](arg))
-        else:
-            print(f"未知命令: {cmd}\n可用: {list(_DISPATCH.keys())} / selftest")
+        try:
+            if cmd == "selftest":
+                _selftest(arg)
+            elif cmd in _DISPATCH:
+                # 入口统一校验：吃代码的命令参数存在但无法识别时前置拦截
+                if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
+                    raise InvalidSymbol(f"无法识别的股票代码: {arg}")
+                _print(_DISPATCH[cmd](arg))
+            else:
+                _print(error_payload('unknown_command', f"未知命令: {cmd}",
+                                     hint=f"可用: {list(_DISPATCH.keys())} / selftest"))
+                sys.exit(2)
+        except (DataUnavailable, InvalidSymbol, ValueError) as e:
+            _print(format_error(e))
+            sys.exit(1)
+        except Exception as e:
+            _print(format_error(e))
+            sys.exit(1)
     finally:
         bs_logout()
 
