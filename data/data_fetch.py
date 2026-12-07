@@ -1175,7 +1175,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     def _add(name, help_text, arg_help="股票代码（baostock 格式或 6 位，如 600519 / sh.600519）"):
         # docstring 可能含 %（占比字样），argparse help 走 % 格式化需转义
         p = sub.add_parser(name, help=help_text.replace("%", "%%"))
-        p.add_argument("symbol", nargs="?", default="600519", help=arg_help)
+        if name not in _NO_SYMBOL_CMDS:
+            # market 级命令（north/dragon/sector/macro）不吃代码——
+            # 之前统一挂 positional symbol，`north 600519` 会被莫名接受（误导）
+            p.add_argument("symbol", nargs="?", default="600519", help=arg_help)
         return p
 
     for _cmd_name, _func in _DISPATCH.items():
@@ -1217,7 +1220,7 @@ def main(argv=None):
         parser.print_help()
         return
     cmd = args.command
-    arg = args.symbol
+    arg = getattr(args, "symbol", None)   # market 级子命令已无 positional symbol
     try:
         try:
             if cmd == "selftest":

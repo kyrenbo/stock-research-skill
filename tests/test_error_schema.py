@@ -153,3 +153,21 @@ class TestParamPassthrough:
                             lambda a: {'ok': True})
         main(['valuation', '600519'])
         assert capsys.readouterr().out.strip().startswith('{')
+
+
+class TestMarketLevelNoPositional:
+    def test_north_help_has_no_symbol(self, capsys):
+        """market 级命令 --help 不再出现误导性 positional symbol"""
+        with pytest.raises(SystemExit):
+            main(['north', '--help'])
+        assert '600519' not in capsys.readouterr().out
+
+    def test_dragon_help_has_no_symbol(self, capsys):
+        with pytest.raises(SystemExit):
+            main(['dragon', '--help'])
+        assert '600519' not in capsys.readouterr().out
+
+    def test_kline_still_has_symbol(self, capsys):
+        with pytest.raises(SystemExit):
+            main(['kline', '--help'])
+        assert '600519' in capsys.readouterr().out
