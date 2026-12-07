@@ -99,3 +99,57 @@ class TestCliErrorExits:
             main(['kline', '600519'])
         assert e.value.code == 1
         assert self._first_json(capsys.readouterr().out)['error']['code'] == 'internal'
+
+
+class TestParamPassthrough:
+    """参数透传增强：impl 的可选参数在 CLI 真实可达（此前 dispatch 只透传 symbol）"""
+
+    def test_kline_dates_and_adjust_reach_impl(self, capsys, monkeypatch):
+        import pandas as pd
+        captured = {}
+
+        def fake_kline(symbol, start_date=None, end_date=None, adjustflag="2"):
+            captured.update(symbol=symbol, start=start_date,
+                            end=end_date, adjust=adjustflag)
+            return pd.DataFrame({'close': [1, 2]})   # get_kline 契约：DataFrame
+        monkeypatch.setattr(data_fetch, 'get_kline', fake_kline)
+        rc = main(['kline', '600519', '--start', '2026-01-01',
+                   '--end', '2026-06-30', '--adjust', '3'])
+        assert rc in (0, None)   # 成功路径自然返回（失败才 sys.exit 非零）
+        assert captured == {'symbol': '600519', 'start': '2026-01-01',
+                            'end': '2026-06-30', 'adjust': '3'}
+
+    def test_kline_defaults(self, capsys, monkeypatch):
+        import pandas as pd
+        captured = {}
+
+        def fake_kline(symbol, start_date=None, end_date=None, adjustflag="2"):
+            captured.update(start=start_date, adjust=adjustflag)
+            return pd.DataFrame({'close': [1]})
+        monkeypatch.setattr(data_fetch, 'get_kline', fake_kline)
+        main(['kline', '600519'])
+        assert captured == {'start': None, 'adjust': '2'}   # 默认前复权
+
+    def test_dragon_date_reaches_impl(self, capsys, monkeypatch):
+        captured = {}
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
+                            lambda trade_date=None: captured.update(d=trade_date) or {'ok': 1})
+        main(['dragon', '--date', '2026-06-01'])
+        assert captured == {'d': '2026-06-01'}
+
+    def test_north_series_switch(self, capsys, monkeypatch):
+        calls = []
+        monkeypatch.setattr(data_fetch, 'get_north_flow_series',
+                            lambda days, symbol: calls.append(('series', days, symbol)) or {})
+        monkeypatch.setattr(data_fetch, 'get_north_flow',
+                            lambda days: calls.append(('summary', days)) or {})
+        main(['north', '--series', '--days', '20', '--channel', '深股通'])
+        main(['north', '--days', '8'])
+        assert calls == [('series', 20, '深股通'), ('summary', 8)]
+
+    def test_other_commands_still_via_dispatch(self, capsys, monkeypatch):
+        """未透传增强的命令仍走 _DISPATCH 通用路径（不影响 selftest 等依赖）"""
+        monkeypatch.setitem(data_fetch._DISPATCH, 'valuation',
+                            lambda a: {'ok': True})
+        main(['valuation', '600519'])
+        assert capsys.readouterr().out.strip().startswith('{')

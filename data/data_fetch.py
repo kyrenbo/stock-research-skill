@@ -1195,7 +1195,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     sub.choices["north"].add_argument(
         "--days", type=int, default=5, help="回看天数（默认 5）")
     sub.choices["north"].add_argument(
-        "--symbol", default="沪股通", help="北向通道：沪股通 / 深股通")
+        "--channel", default="沪股通", help="北向通道：沪股通（默认）/ 深股通（--series 时用）")
     sub.choices["north"].add_argument(
         "--series", action="store_true", help="输出逐日序列（默认输出近 N 日净流入汇总）")
 
@@ -1230,7 +1230,7 @@ def main(argv=None):
                 _print(get_dragon_tiger(getattr(args, "date", None)))
             elif cmd == "north":
                 if args.series:
-                    _print(get_north_flow_series(days=args.days, symbol=args.symbol))
+                    _print(get_north_flow_series(days=args.days, symbol=args.channel))
                 else:
                     _print(get_north_flow(days=args.days))
             elif cmd in _DISPATCH:
