@@ -1129,6 +1129,16 @@ _DISPATCH = {
     "industryflow": lambda a: get_industry_flow(a if a in ("即时", "3日排行", "5日排行", "10日排行", "20日排行") else "即时"),
 }
 
+# 不吃股票代码的命令（market 级/全局级）——代码校验跳过它们
+_NO_SYMBOL_CMDS = {"north", "dragon", "sector", "macro"}
+
+# 参数是概念/行业名或自带默认的命令——不是股票代码，不按代码格式校验
+_TAKES_NAME_CMDS = {"conceptflow", "industryflow", "ztpool", "ztprev",
+                    "ztzbgc", "ztstrong", "ztsubnew"}
+
+# 剩下的都是「给股票代码」的命令：CLI 入口统一做格式校验
+_NEEDS_SYMBOL = set(_DISPATCH) - _NO_SYMBOL_CMDS - _TAKES_NAME_CMDS
+
 
 def _selftest(code):
     print(f"\n{'#'*60}\n# data_fetch.py 自测 — {code}\n{'#'*60}")
@@ -1190,12 +1200,24 @@ def main(argv=None):
     cmd = args.command
     arg = args.symbol
     try:
-        if cmd == "selftest":
-            _selftest(arg)
-        elif cmd in _DISPATCH:
-            _print(_DISPATCH[cmd](arg))
-        else:
-            print(f"未知命令: {cmd}\n可用: {list(_DISPATCH.keys())} / selftest")
+        try:
+            if cmd == "selftest":
+                _selftest(arg)
+            elif cmd in _DISPATCH:
+                # 入口统一校验：吃代码的命令参数存在但无法识别时前置拦截
+                if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
+                    raise InvalidSymbol(f"无法识别的股票代码: {arg}")
+                _print(_DISPATCH[cmd](arg))
+            else:
+                _print(error_payload('unknown_command', f"未知命令: {cmd}",
+                                     hint=f"可用: {list(_DISPATCH.keys())} / selftest"))
+                sys.exit(2)
+        except (DataUnavailable, InvalidSymbol, ValueError) as e:
+            _print(format_error(e))
+            sys.exit(1)
+        except Exception as e:
+            _print(format_error(e))
+            sys.exit(1)
     finally:
         bs_logout()
 
