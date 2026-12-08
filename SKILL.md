@@ -42,6 +42,7 @@ python data/data_fetch.py valuation <代码>    # PE/PB/PS + 历史分位
 python data/data_fetch.py financials <代码>   # 季度杜邦 + 毛利/净利趋势
 python data/data_fetch.py klinepath <代码>    # 40日K线路径 + 涨停标记 + 换手
 python data/data_fetch.py technical <代码>    # MA5/20/60 + RSI + MACD + 布林
+python data/data_fetch.py technical <代码> --days 250   # 拉长回看窗口
 python data/data_fetch.py profitcast <代码>   # 一致预期净利 + 机构数 + CAGR
 python data/data_fetch.py reports <代码>      # 研报数量 + 评级分布 + 拥挤度
 python data/data_fetch.py selftest <代码>     # 一键自测（全部命令）
