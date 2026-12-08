@@ -6,6 +6,8 @@
 显式标注豁免——保住 roadmap 信息，又不让断链静默腐烂。未来补写文档
 后删掉（待写）标记即可。
 """
+from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path
