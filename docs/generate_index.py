@@ -15,21 +15,22 @@ DOC_REF_RE = re.compile(r'`((?:[\w\-]+/)*[\w\-]+\.(?:md|py))`')
 PENDING_MARK = '（待写）'
 
 
-def _resolve(rel: str) -> Path | None:
+def _resolve(root: Path, rel: str) -> Path | None:
     """解析引用目标：仓库根相对路径优先，其次 framework/ 同目录短名"""
-    direct = ROOT / rel
+    direct = root / rel
     if direct.exists():
         return direct
-    sibling = ROOT / 'framework' / rel
+    sibling = root / 'framework' / rel
     if sibling.exists():
         return sibling
     return None
 
 
-def find_broken_links() -> list[str]:
-    """返回断链清单（不含待写豁免）；无断链返回空表"""
+def find_broken_links(root: Path | None = None) -> list[str]:
+    """返回断链清单（不含待写豁免）；无断链返回空表。root 可注入（测试用）"""
+    root = root or ROOT
     broken = []
-    for f in sorted(ROOT.glob('framework/*.md')):
+    for f in sorted(root.glob('framework/*.md')):
         text = f.read_text(encoding='utf-8')
         for match in DOC_REF_RE.finditer(text):
             rel = match.group(1)
@@ -39,13 +40,14 @@ def find_broken_links() -> list[str]:
             tail = text[match.end():match.end() + len(PENDING_MARK) + 20]
             if tail.startswith('（待写'):
                 continue
-            if _resolve(rel) is None:
+            if _resolve(root, rel) is None:
                 broken.append(f'{f.name}: 引用不存在的 `{rel}`')
     return broken
 
 
-def build_index_lines() -> list[str]:
-    docs = sorted(ROOT.glob('framework/*.md'))
+def build_index_lines(root: Path | None = None) -> list[str]:
+    root = root or ROOT
+    docs = sorted(root.glob('framework/*.md'))
     lines = ['# 方法论文档索引\n',
              '> 由 docs/generate_index.py 自动生成——新增/改名文档后运行该脚本同步。\n']
     for f in docs:
