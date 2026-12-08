@@ -1,7 +1,7 @@
 # 行业内标的发现框架 — 从"这个行业好"到"买哪个"
 
 > 定位：中观筛赛道→微观选个股的桥接方法
-> 关联：`framework/davis-double-play.md`（找到标的后怎么评）/ `framework/entry-timing.md` v2（怎么上车）
+> 关联：`davis-double-play.md`（待写）（找到标的后怎么评）/ `framework/entry-timing.md` v2（怎么上车）
 
 ---
 

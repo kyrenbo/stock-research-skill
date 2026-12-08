@@ -1,7 +1,7 @@
 # 上车价格框架 v2 — 七维加权 + 梯级否决
 
 > **定位**: eval Step8(择时+仓位)的上车决策。替代旧"PE分位>90%→喊贵→等回调→踏空"的懒人否决链。
-> **关联**: `framework/cpo-anchor.md` / `pipeline/lightweight.md` Step8 / `framework/macro/00-核心框架.md`（宏观闸门封顶）/ `framework/market-stage.md`（市场阶段）
+> **关联**: `cpo-anchor.md`（待写） / `pipeline/lightweight.md` Step8 / `framework/macro/00-核心框架.md`（待写，宏观闸门封顶）/ `framework/market-stage.md`（市场阶段）
 
 > **重要更新（2026-06-19）**：在阶段2（抱团加速）市场中，科技标的的整体 v2 评分自动获得 +0.5 的市场阶段溢价（反映资金虹吸效应和 PEG 健康度）。阶段3（极致）时溢价取消。阶段4（瓦解）时改为 −1.0 折扣。
 
@@ -33,7 +33,7 @@
 
 | 分数 | 标准 | 取数 |
 |---|---|---|
-| 10 | 全球唯一/独供认证/技术断代领先一代以上 | `reference/ai-industry-chain.md` + WebSearch 竞争格局 |
+| 10 | 全球唯一/独供认证/技术断代领先一代以上 | `ai-industry-chain.md`（待写） + WebSearch 竞争格局 |
 | 7 | 全球前三/多年代工认证壁垒(英伟达/台积电链)/国内唯二 | 同上 |
 | 5 | 国内前三/有竞争但份额稳固 | 同上 |
 | 3 | 多家竞争/壁垒低/可替代性强 | — |
