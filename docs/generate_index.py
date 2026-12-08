@@ -1,9 +1,10 @@
 """framework/ 方法论文档索引生成器 + 交叉引用断链检测（docs/framework-index 约定）
 
-断链规则：framework/*.md 正文中以反引号引用的仓库内路径
-（`framework/xxx.md` / `xxx.md` / `pipeline/xxx.py`）目标必须存在；
-尚未撰写的文档用「`xxx.md`（待写）」显式标注豁免——保住 roadmap 信息，
-又不让断链静默腐烂。未来补写文档后删掉（待写）标记即可。
+索引描述取文档标题（无标题则首个非空行）。断链规则：framework/*.md
+正文中以反引号引用的仓库内路径（`framework/xxx.md` / `xxx.md` /
+`pipeline/xxx.py`）目标必须存在；尚未撰写的文档用「`xxx.md`（待写）」
+显式标注豁免——保住 roadmap 信息，又不让断链静默腐烂。未来补写文档
+后删掉（待写）标记即可。
 """
 import re
 import sys
@@ -60,7 +61,7 @@ def build_index_lines(root: Path | None = None) -> list[str]:
             if line.startswith('#'):
                 first = line.lstrip('# ')
                 break
-        rel = f.as_posix()
+        rel = f.relative_to(root).as_posix()
         lines.append(f'- [`{rel}`]({rel}) — {first[:60]}')
     return lines
 
