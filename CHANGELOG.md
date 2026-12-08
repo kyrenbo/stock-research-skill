@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### 新增
+- **technical `--days` 透传**：技术面回看窗口可调（默认 120 交易日）——impl 早支持、dispatch 未透传的同类缺口第二例
+- **SKILL 命令表漂移防线**（CI 测试）：速查卡引用的命令必须真实存在于 dispatch——文档说有、代码没有 = agent 按文档调用必失败，CI 直接拦截
 - **CLI 参数透传**：kline `--start/--end/--adjust`（历史区间+复权）、dragon `--date`（历史龙虎榜回看）、north `--days/--channel/--series`（北向序列）——impl 签名早已支持，此前 dispatch 只透传 symbol 导致历史回看形同虚设
 - **CLI 错误契约统一**：`{"error": {code, message, hint}}` 负载（6 种 code 各配可操作提示）+ 退出码契约（业务失败 rc=1、用法错误 rc=2）——裸 traceback 清零，agent 可编程解析（SKILL.md 已载契约表）
 - **InvalidSymbol 异常 + 入口前置校验**：吃代码的 13 个命令坏代码无网络请求即拦截；market 级/名字级命令正确豁免

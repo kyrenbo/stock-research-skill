@@ -171,3 +171,52 @@ class TestMarketLevelNoPositional:
         with pytest.raises(SystemExit):
             main(['kline', '--help'])
         assert '600519' in capsys.readouterr().out
+
+
+class TestTechnicalDays:
+    def test_days_reaches_impl(self, capsys, monkeypatch):
+        import pandas as pd
+        captured = {}
+
+        def fake_technical(symbol, days=120):
+            captured.update(symbol=symbol, days=days)
+            return pd.DataFrame({'score': [80]})
+        monkeypatch.setattr(data_fetch, 'get_technical', fake_technical)
+        rc = main(['technical', '600519', '--days', '250'])
+        assert rc in (0, None)
+        assert captured == {'symbol': '600519', 'days': 250}
+
+    def test_days_default_120(self, capsys, monkeypatch):
+        import pandas as pd
+        captured = {}
+
+        def fake_technical(symbol, days=120):
+            captured.update(days=days)
+            return pd.DataFrame({'score': [80]})
+        monkeypatch.setattr(data_fetch, 'get_technical', fake_technical)
+        main(['technical', '600519'])
+        assert captured['days'] == 120
+
+
+class TestSkillCommandTableGuard:
+    """SKILL.md 速查卡引用的 data_fetch.py 命令必须真实存在——
+    防命令表漂移（文档说有、代码没有 = agent 按文档调用必失败）"""
+
+    def _skill_commands(self):
+        import re
+        from pathlib import Path
+        skill = (Path(__file__).resolve().parent.parent / 'SKILL.md').read_text(
+            encoding='utf-8')
+        return set(re.findall(r'data_fetch\.py\s+(\w+)', skill))
+
+    def test_skill_referenced_commands_exist(self):
+        referenced = self._skill_commands()
+        available = set(data_fetch._DISPATCH) | {'selftest'}
+        unknown = referenced - available
+        assert not unknown, f'SKILL.md 引用了不存在的命令: {sorted(unknown)}'
+
+    def test_dispatch_covers_core_commands(self):
+        """核心命令清单必须全在 dispatch（防误删）"""
+        core = {'valuation', 'financials', 'technical', 'profitcast',
+                'reports', 'dragon', 'north', 'kline'}
+        assert core <= set(data_fetch._DISPATCH)
