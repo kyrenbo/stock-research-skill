@@ -1201,6 +1201,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--channel", default="沪股通", help="北向通道：沪股通（默认）/ 深股通（--series 时用）")
     sub.choices["north"].add_argument(
         "--series", action="store_true", help="输出逐日序列（默认输出近 N 日净流入汇总）")
+    sub.choices["technical"].add_argument(
+        "--days", type=int, default=120, help="技术面回看交易日数（默认 120）")
 
     _p_selftest = sub.add_parser("selftest", help="一键自测（除 profile/realtime 外全部命令）")
     _p_selftest.add_argument("symbol", nargs="?", default="600519",
@@ -1236,6 +1238,10 @@ def main(argv=None):
                     _print(get_north_flow_series(days=args.days, symbol=args.channel))
                 else:
                     _print(get_north_flow(days=args.days))
+            elif cmd == "technical":
+                if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
+                    raise InvalidSymbol(f"无法识别的股票代码: {arg}")
+                _print(get_technical(arg, days=args.days))
             elif cmd in _DISPATCH:
                 # 入口统一校验：吃代码的命令参数存在但无法识别时前置拦截
                 if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
