@@ -35,9 +35,9 @@ def find_broken_links() -> list[str]:
             rel = match.group(1)
             if rel.startswith(('http://', 'https://')):
                 continue
-            # 豁免：引用后紧跟（待写）标记
-            tail = text[match.end():match.end() + len(PENDING_MARK)]
-            if tail == PENDING_MARK:
+            # 豁免：引用后紧跟（待写）标记——含「（待写，备注）」变体
+            tail = text[match.end():match.end() + len(PENDING_MARK) + 20]
+            if tail.startswith('（待写'):
                 continue
             if _resolve(rel) is None:
                 broken.append(f'{f.name}: 引用不存在的 `{rel}`')
