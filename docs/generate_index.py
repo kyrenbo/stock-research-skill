@@ -76,7 +76,8 @@ def main() -> int:
 
     lines = build_index_lines()
     out = ROOT / 'framework' / 'INDEX.md'
-    out.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+    # write_bytes 而非 write_text(newline=)：后者是 py3.10 新增参数，3.9 无此 kwarg
+    out.write_bytes(('\n'.join(lines) + '\n').encode('utf-8'))
     print(f'INDEX.md 生成：{len(lines) - 2} 个文档')
 
     broken = find_broken_links()
