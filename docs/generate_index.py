@@ -67,6 +67,11 @@ def build_index_lines(root: Path | None = None) -> list[str]:
 
 
 def main() -> int:
+    # Windows 控制台默认 cp1252/GBK，输出中文清单会 UnicodeEncodeError
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+
     lines = build_index_lines()
     out = ROOT / 'framework' / 'INDEX.md'
     out.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
