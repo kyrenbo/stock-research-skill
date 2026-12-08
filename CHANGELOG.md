@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 新增
+- **framework 交叉引用断链检测**（CI 防线）：`generate_index.py` 生成 INDEX 外新增断链扫描——反引号引用的仓库内文档必须存在，未撰写的用「`路径.md`（待写）」显式豁免；同目录短名引用合法；断链非零退出。本轮治理 12 处真断链（7 个待写文档显式标注）+ 8 项测试
 - **technical `--days` 透传**：技术面回看窗口可调（默认 120 交易日）——impl 早支持、dispatch 未透传的同类缺口第二例
 - **SKILL 命令表漂移防线**（CI 测试）：速查卡引用的命令必须真实存在于 dispatch——文档说有、代码没有 = agent 按文档调用必失败，CI 直接拦截
 - **CLI 参数透传**：kline `--start/--end/--adjust`（历史区间+复权）、dragon `--date`（历史龙虎榜回看）、north `--days/--channel/--series`（北向序列）——impl 签名早已支持，此前 dispatch 只透传 symbol 导致历史回看形同虚设

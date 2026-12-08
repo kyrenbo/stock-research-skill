@@ -33,6 +33,10 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
 
+      # framework 交叉引用断链防线（与 SKILL 命令表漂移防线同思路：文档说有、文件没有即拦）
+      - name: Framework link check
+        run: python docs/generate_index.py
+
       # 数据层测试全部不联网，coverage 反映的是纯逻辑覆盖
       - name: Run tests with coverage
         run: pytest tests/ -v --cov=data_fetch --cov-report=term-missing
