@@ -720,7 +720,8 @@ def get_dragon_tiger_multi_day(days: int = 3, top: int = 10) -> dict:
         raw = get_dragon_tiger(trade_date)
         if raw.get('rows'):
             all_rows.extend(raw['rows'])
-            day_sources.append(raw['date'])
+            if raw.get('date'):   # 源降级路径可能缺 date，混入 None 会让 sorted 崩溃
+                day_sources.append(raw['date'])
     if not all_rows:
         return {'days': days, 'days_with_data': [], 'summary': [],
                 'note': '近 N 日均无龙虎榜数据（节假日或源不可得）'}
@@ -1195,6 +1196,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="复权：1 后复权 / 2 前复权（默认）/ 3 不复权")
     sub.choices["dragon"].add_argument(
         "--date", default=None, help=" trade_date YYYY-MM-DD（默认今天；历史榜单回看）")
+    sub.choices["dragon"].add_argument(
+        "--days", type=int, default=0,
+        help="跨日聚合窗口：近 N 日上榜次数/净买合计（默认 0=仅当日原始榜单；与 --date 互斥，--days 优先）")
+    sub.choices["dragon"].add_argument(
+        "--top", type=int, default=10, help="聚合输出 TOP N（默认 10，配合 --days/--summary）")
+    sub.choices["dragon"].add_argument(
+        "--summary", action="store_true",
+        help="当日榜单按标的聚合（上榜次数/净买合计 TOP；--days 优先于本项）")
     sub.choices["north"].add_argument(
         "--days", type=int, default=5, help="回看天数（默认 5）")
     sub.choices["north"].add_argument(
@@ -1232,7 +1241,15 @@ def main(argv=None):
                     raise InvalidSymbol(f"无法识别的股票代码: {arg}")
                 _print(get_kline(arg, args.start, args.end, args.adjust).tail(10))
             elif cmd == "dragon":
-                _print(get_dragon_tiger(getattr(args, "date", None)))
+                date = getattr(args, "date", None)
+                days = getattr(args, "days", 0) or 0
+                top = getattr(args, "top", 10)
+                if days > 0:
+                    _print(get_dragon_tiger_multi_day(days=days, top=top))
+                elif getattr(args, "summary", False):
+                    _print(get_dragon_tiger_summary(trade_date=date, top=top))
+                else:
+                    _print(get_dragon_tiger(date))
             elif cmd == "north":
                 if args.series:
                     _print(get_north_flow_series(days=args.days, symbol=args.channel))

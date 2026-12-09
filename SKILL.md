@@ -50,6 +50,8 @@ python data/data_fetch.py selftest <代码>     # 一键自测（全部命令）
 # 参数透传（历史回看类）
 python data/data_fetch.py kline <代码> --start 2026-01-01 --end 2026-06-30 --adjust 3
 python data/data_fetch.py dragon --date 2026-06-01    # 历史龙虎榜回看
+python data/data_fetch.py dragon --days 3             # 近 3 日龙虎榜跨日聚合（上榜次数/净买合计 TOP）
+python data/data_fetch.py dragon --summary            # 当日榜单按标的聚合
 python data/data_fetch.py north --series --days 20 --channel 深股通
 ```
 

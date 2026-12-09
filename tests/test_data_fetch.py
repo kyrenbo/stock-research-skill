@@ -330,3 +330,31 @@ class TestFrameworkIndex:
         content = index.read_text(encoding='utf-8')
         assert 'INDEX.md' not in content.splitlines()[0]
         assert content.count('](framework/') >= 5
+
+
+class TestDragonMultiDay:
+    """近 N 日龙虎榜跨日聚合（CLI --days 接线的 impl 层）"""
+
+    ROW: ClassVar[dict] = {'序号': 1, '代码': '600519', '名称': '贵州茅台',
+                           '龙虎榜净买额': 12000.0, '龙虎榜净买额占比': 3.0,
+                           '龙虎榜成交额': 90000.0}
+
+    def test_days_with_data_sorted_and_summary_present(self, monkeypatch):
+        """有效数据日升序记录；summary 走聚合"""
+        dates = iter(['20261203', '20261202', None])   # 第 3 日无数据
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
+                            lambda trade_date=None: (
+                                {'date': next(dates), 'rows': [dict(self.ROW)]}
+                                if trade_date else {'rows': []}))
+        r = data_fetch.get_dragon_tiger_multi_day(days=3, top=5)
+        assert r['days_with_data'] == ['20261202', '20261203']   # 升序
+        assert r['days'] == 3 and len(r['summary']) == 1
+        assert '跨日聚合' in r['note']
+
+    def test_all_days_empty_degrades(self, monkeypatch):
+        """近 N 日均无数据 → 空摘要 + 降级说明，绝不抛异常"""
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
+                            lambda trade_date=None: {'rows': []})
+        r = data_fetch.get_dragon_tiger_multi_day(days=2)
+        assert r['summary'] == [] and r['days_with_data'] == []
+        assert '无龙虎榜数据' in r['note']
