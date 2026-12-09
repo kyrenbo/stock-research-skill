@@ -2,9 +2,29 @@
 
 ## [Unreleased]
 
+（空——0.4.0 已定稿）
+
+## [0.4.0] - 2026-12-09
+
+主题发布：「防腐防线与跨日聚合」——文档断链防线 + 龙虎榜跨日聚合上命令行。
+
 ### 新增
 - **dragon 跨日聚合 CLI 接线**：`--days N`（近 N 日上榜次数/净买合计 TOP——impl 早有的 `get_dragon_tiger_multi_day` 首次接到命令行，缺口第三例）/ `--summary`（当日按标的聚合）/ `--top N`（输出条数）；默认行为不变（原始单日榜单），SKILL 速查卡同步新用法，4 项透传测试
-- **framework 交叉引用断链检测**（CI 防线）：`generate_index.py` 生成 INDEX 外新增断链扫描——反引号引用的仓库内文档必须存在，未撰写的用「`路径.md`（待写）」显式豁免；同目录短名引用合法；断链非零退出。本轮治理 12 处真断链（7 个待写文档显式标注）+ 8 项测试
+- **framework 交叉引用断链检测**（CI 防线）：`generate_index.py` 生成 INDEX 外新增断链扫描——反引号引用的仓库内文档必须存在，未撰写的用「`路径.md`（待写）」显式豁免；同目录短名引用合法；断链非零退出。治理 12 处真断链（7 个待写文档显式标注）+ 8 项测试
+
+### 修复
+- multi_day 源降级路径缺 date 时 `sorted(None, str)` 崩溃——仅收集非空 date（impl 层 2 项测试当场咬出）
+- INDEX 链接相对化（root 注入后绝对路径曾泄漏）+ generate_index 补 `from __future__ import annotations`（py3.9 上 PEP 604 注解即 TypeError）
+
+### 版本
+- 版本号统一 0.4.0：pyproject 曾停在 0.2.0（v0.3.0 发版漏升）、CLI `--version` 曾为 0.3.0——两处同步 + 一致性守口
+
+## [0.3.0] - 2026-12-08
+
+主题发布：「分析增强」——数据纪律防线 + 错误契约 + 参数透传（本段为补记，当时漏建）。
+
+### 新增
+- **成分股龙虎榜跨日统计**：`get_dragon_tiger_multi_day` / `get_dragon_tiger_summary` 与 `_aggregate_lhb_*` 纯函数聚合（按 code 合并计数、净买合计、字符串数值容错）
 - **technical `--days` 透传**：技术面回看窗口可调（默认 120 交易日）——impl 早支持、dispatch 未透传的同类缺口第二例
 - **SKILL 命令表漂移防线**（CI 测试）：速查卡引用的命令必须真实存在于 dispatch——文档说有、代码没有 = agent 按文档调用必失败，CI 直接拦截
 - **CLI 参数透传**：kline `--start/--end/--adjust`（历史区间+复权）、dragon `--date`（历史龙虎榜回看）、north `--days/--channel/--series`（北向序列）——impl 签名早已支持，此前 dispatch 只透传 symbol 导致历史回看形同虚设
