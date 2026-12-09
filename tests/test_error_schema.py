@@ -220,3 +220,42 @@ class TestSkillCommandTableGuard:
         core = {'valuation', 'financials', 'technical', 'profitcast',
                 'reports', 'dragon', 'north', 'kline'}
         assert core <= set(data_fetch._DISPATCH)
+
+
+class TestDragonAggregatePassthrough:
+    """dragon 三模式 CLI 透传（跨日聚合/单日聚合/原始榜单）"""
+
+    def test_days_routes_to_multi_day(self, capsys, monkeypatch):
+        calls = []
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger_multi_day',
+                            lambda days, top: calls.append(('multi', days, top)) or {})
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
+                            lambda trade_date=None: calls.append(('raw', trade_date)) or {})
+        main(['dragon', '--days', '3', '--top', '5'])
+        assert calls == [('multi', 3, 5)]   # --days 优先，原始榜单不被调
+
+    def test_summary_routes_with_date_and_top(self, capsys, monkeypatch):
+        calls = []
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger_summary',
+                            lambda trade_date=None, top=10:
+                                calls.append(('summary', trade_date, top)) or {})
+        main(['dragon', '--summary', '--date', '2026-06-01', '--top', '8'])
+        assert calls == [('summary', '2026-06-01', 8)]
+
+    def test_default_keeps_raw_behavior(self, capsys, monkeypatch):
+        """无旗标时保持原行为：原始单日榜单（兼容不破坏）"""
+        calls = []
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger_multi_day',
+                            lambda days, top: calls.append('multi') or {})
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger_summary',
+                            lambda trade_date=None, top=10: calls.append('summary') or {})
+        monkeypatch.setattr(data_fetch, 'get_dragon_tiger',
+                            lambda trade_date=None: calls.append(('raw', trade_date)) or {})
+        main(['dragon'])
+        assert calls == [('raw', None)]
+
+    def test_skill_quick_reference_documents_new_usage(self):
+        """SKILL 速查卡必须载明新用法（与 PR#18 命令表防线同思路）"""
+        skill = (Path(__file__).resolve().parent.parent / 'SKILL.md').read_text(
+            encoding='utf-8')
+        assert 'dragon' in skill and ('--days' in skill or '--summary' in skill)
