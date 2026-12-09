@@ -1170,7 +1170,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         epilog="数据不可得时返回空结果并标注，属预期行为。全部命令实测状态见 data_sources.md",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version="data_fetch 0.3.0")
+    parser.add_argument("--version", action="version", version="data_fetch 0.4.0")
     sub = parser.add_subparsers(dest="command", metavar="命令")
 
     def _add(name, help_text, arg_help="股票代码（baostock 格式或 6 位，如 600519 / sh.600519）"):
