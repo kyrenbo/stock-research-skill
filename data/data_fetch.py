@@ -720,7 +720,8 @@ def get_dragon_tiger_multi_day(days: int = 3, top: int = 10) -> dict:
         raw = get_dragon_tiger(trade_date)
         if raw.get('rows'):
             all_rows.extend(raw['rows'])
-            day_sources.append(raw['date'])
+            if raw.get('date'):   # 源降级路径可能缺 date，混入 None 会让 sorted 崩溃
+                day_sources.append(raw['date'])
     if not all_rows:
         return {'days': days, 'days_with_data': [], 'summary': [],
                 'note': '近 N 日均无龙虎榜数据（节假日或源不可得）'}
