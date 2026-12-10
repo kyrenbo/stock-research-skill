@@ -1161,6 +1161,36 @@ def _selftest(code):
             print(f"FAIL: {type(e).__name__}: {e}")
 
 
+# 命令描述表：--help 一级帮助用（lambda 包装无 docstring，裸名帮助对 agent 自发现无意义）。
+# 新增命令必须在此登记描述（守口测试会咬裸名帮助）。
+COMMAND_DOCS = {
+    "kline": "日 K 线（区间+复权可选），返回近 10 行",
+    "klinepath": "近 days 日 K 线路径（读走势用）：日期/收盘/涨跌%/换手 + 涨停跌停标记 + 区间统计",
+    "valuation": "PE/PB/PS 当前值 + 历史分位（默认近 5 年）",
+    "financials": "近 n 期财务摘要（营收/净利/ROE 等）",
+    "dupont": "近 n 期杜邦分解（ROE 拆解为利润率/周转/杠杆）",
+    "profile": "个股画像：名称/行业/最新基本面快照/最新价",
+    "peers": "同行业公司列表（输入 symbol 取其行业，或直接给行业名）",
+    "technical": "技术面统一评分：MA/RSI/MACD/KDJ/布林 → 0-100 评分 + 趋势判断",
+    "realtime": "实时行情（akshare 失败 → 降级 baostock 最近交易日收盘，T+1）",
+    "fundflow": "个股资金流（近 5 日主力净流入）",
+    "north": "北向资金：近 N 日净流入汇总或逐日序列（--series）",
+    "dragon": "龙虎榜：单日原始榜单 / --summary 按标的聚合 / --days 跨日聚合",
+    "sector": "板块资金流排行（行业）",
+    "news": "个股新闻（akshare 失败 → 提示用 WebSearch）",
+    "macro": "宏观海外数据速览",
+    "profitcast": "机构一致预期：前瞻净利/EPS + 覆盖机构数 + 分歧度",
+    "reports": "研报覆盖度 + 评级 + 目标价 + 一致预期方向（radar 拥挤度/起爆前过滤）",
+    "ztpool": "今日涨停池（现价/封单/连板数）",
+    "ztprev": "昨日涨停今日表现（晋级率/溢价）",
+    "ztzbgc": "炸板股回顾（曾涨停未封住）",
+    "ztstrong": "强势股池（连续强势）",
+    "ztsubnew": "次新股池",
+    "conceptflow": "概念板块资金流（即时/3日/5日/10日/20日排行）",
+    "industryflow": "行业板块资金流（同上周期可选）",
+}
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     """构建 CLI 参数解析器（argparse 化：子命令帮助/参数说明/--version）"""
     parser = argparse.ArgumentParser(
@@ -1183,7 +1213,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         return p
 
     for _cmd_name, _func in _DISPATCH.items():
-        _add(_cmd_name, (_func.__doc__ or _cmd_name).strip().splitlines()[0])
+        _doc = (COMMAND_DOCS.get(_cmd_name)
+                or (_func.__doc__ or "").strip().splitlines()[0]
+                or _cmd_name)
+        _add(_cmd_name, _doc)
 
     # 参数透传增强：为有可选参数的 impl 暴露 CLI 选项（impl 签名早已支持，
     # 此前 dispatch 只透传 symbol，历史行情/龙虎榜日期/北向序列形同虚设）
