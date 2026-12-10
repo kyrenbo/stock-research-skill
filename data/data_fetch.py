@@ -1197,7 +1197,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         prog="data_fetch",
         description="统一投研数据层——多源实时取数（baostock 主源 + akshare 补充），"
                     "标准 schema、三级降级、绝不抛异常中断",
-        epilog="数据不可得时返回空结果并标注，属预期行为。全部命令实测状态见 data_sources.md",
+        epilog="数据不可得时返回空结果并标注，属预期行为。全部命令实测状态见 data_sources.md\n"
+               "命令详情：data_fetch <命令> --help",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version="data_fetch 0.4.0")
