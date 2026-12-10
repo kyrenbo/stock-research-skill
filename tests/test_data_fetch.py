@@ -358,3 +358,30 @@ class TestDragonMultiDay:
         r = data_fetch.get_dragon_tiger_multi_day(days=2)
         assert r['summary'] == [] and r['days_with_data'] == []
         assert '无龙虎榜数据' in r['note']
+
+
+class TestHelpDocs:
+    """--help 一级帮助守口：每条命令必须有非裸名描述（COMMAND_DOCS 登记）"""
+
+    def test_every_command_has_real_help(self):
+        """全部 _DISPATCH 命令的 help 不得是裸命令名（agent 按 --help 自发现）"""
+        parser = data_fetch.build_arg_parser()
+        # argparse 把子命令 help 存在父级 _choices_actions（pseudo action），不在子 parser 上
+        choice_actions = {
+            a.dest: a for a in parser._subparsers._group_actions[0]._choices_actions}
+        for name in parser._subparsers._group_actions[0].choices:
+            if name == "selftest":
+                continue
+            help_text = getattr(choice_actions.get(name), 'help', None)
+            assert help_text and help_text.strip() != name, \
+                f'命令 {name} 的 --help 是裸名（需在 COMMAND_DOCS 登记）'
+
+    def test_command_docs_cover_all_dispatch(self):
+        """COMMAND_DOCS 必须覆盖全部 _DISPATCH 命令（新增命令忘登记会被咬）"""
+        missing = set(data_fetch._DISPATCH) - set(data_fetch.COMMAND_DOCS)
+        assert not missing, f'COMMAND_DOCS 缺命令: {missing}'
+
+    def test_docs_no_stale_commands(self):
+        """COMMAND_DOCS 不得包含已下线命令（防表与 dispatch 漂移）"""
+        stale = set(data_fetch.COMMAND_DOCS) - set(data_fetch._DISPATCH)
+        assert not stale, f'COMMAND_DOCS 有下线命令: {stale}'
