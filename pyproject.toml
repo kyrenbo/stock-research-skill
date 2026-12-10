@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stock-research-skill"
-version = "0.4.0"
+version = "0.5.0"
 description = "A股个股投研 Agent Skill：数据工具层（baostock/akshare 多源取数）+ 方法论框架层 / A-share stock research Agent Skill"
 readme = "README.md"
 requires-python = ">=3.9"

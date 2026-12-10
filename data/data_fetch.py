@@ -1201,7 +1201,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
                "命令详情：data_fetch <命令> --help",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version="data_fetch 0.4.0")
+    parser.add_argument("--version", action="version", version="data_fetch 0.5.0")
     sub = parser.add_subparsers(dest="command", metavar="命令")
 
     def _add(name, help_text, arg_help="股票代码（baostock 格式或 6 位，如 600519 / sh.600519）"):

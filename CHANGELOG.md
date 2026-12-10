@@ -2,10 +2,16 @@
 
 ## [Unreleased]
 
+（空——0.5.0 已定稿）
+
+## [0.5.0] - 2026-12-10
+
+主题发布：「自发现守口」——CLI --help 成为 agent 可依赖的命令自发现面。
+
 ### 新增
 - **argparse --help 完善守口**：`COMMAND_DOCS` 命令描述表——`--help` 一级帮助全覆盖（此前 lambda 包装命令无 docstring，帮助退化为裸命令名，agent 按 --help 自发现无意义）；三级 fallback（显式表 → impl docstring → 裸名）+ epilog 补「命令详情 `<命令> --help`」提示 + 守口测试 3 项（全命令非裸名/COMMAND_DOCS 覆盖 dispatch/无下线命令漂移）
 
-（空——0.4.0 已定稿）
+## [0.4.0] - 2026-12-09
 
 ## [0.4.0] - 2026-12-09
 
