@@ -385,3 +385,21 @@ class TestHelpDocs:
         """COMMAND_DOCS 不得包含已下线命令（防表与 dispatch 漂移）"""
         stale = set(data_fetch.COMMAND_DOCS) - set(data_fetch._DISPATCH)
         assert not stale, f'COMMAND_DOCS 有下线命令: {stale}'
+
+
+class TestDataSourceDocGuard:
+    """data_sources.md「命令实测状态」守口——epilog 引用的文档必须覆盖全部命令"""
+
+    DOC = Path(__file__).resolve().parent.parent / 'data' / 'data_sources.md'
+
+    def test_doc_covers_all_dispatch_commands(self):
+        """新增命令必须同步登记实测状态（防 epilog 悬空引用）"""
+        doc = self.DOC.read_text(encoding='utf-8')
+        missing = [name for name in data_fetch._DISPATCH
+                   if f'`{name}`' not in doc]
+        assert not missing, f'data_sources.md 缺命令实测状态: {missing}'
+
+    def test_epilog_reference_matches_doc(self):
+        """epilog 提到的文件名必须真实存在（防文档改名后引用悬空）"""
+        assert self.DOC.exists()
+        assert '命令实测状态' in self.DOC.read_text(encoding='utf-8')
