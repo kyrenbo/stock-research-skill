@@ -73,3 +73,38 @@
 ---
 
 *下一步：联系平台开通财务报表+历史K线权限。开通后批量拉取所有尽调标的的缺失数据（CFO/技术面/毛利趋势）。*
+
+---
+
+## 六、命令实测状态（2026-12-10 全量核对，对应 data_fetch v0.5.0）
+
+epilog「全部命令实测状态见 data_sources.md」即指本节。降级口径：主源失败自动
+fallback 到补充源；全部失败返回 `[数据不可得]` 标注（绝不抛异常中断）。
+
+| 命令 | 数据源 | 实测状态 |
+|---|---|---|
+| `kline` | baostock | ✅ 稳定（T+1） |
+| `klinepath` | baostock | ✅ 稳定（T+1） |
+| `valuation` | baostock | ✅ 稳定（T+1） |
+| `financials` | baostock | ✅ 稳定（T+1） |
+| `dupont` | baostock | ✅ 稳定（T+1） |
+| `profile` | baostock | ✅ 稳定（T+1） |
+| `peers` | baostock | ✅ 稳定（T+1） |
+| `technical` | baostock | ✅ 稳定（T+1，--days 回看可调） |
+| `realtime` | akshare → baostock 降级 | ⚠ akshare 常限流（降级 T+1） |
+| `fundflow` | akshare | ⚠ 偶发限流（标注不可得） |
+| `north` | akshare | ⚠ 偶发限流（--days/--series 可用） |
+| `dragon` | akshare | ⚠ 偶发限流（--date/--days/--summary 可用） |
+| `sector` | akshare | ⚠ 偶发限流 |
+| `news` | akshare | ⚠ 偶发限流（降级提示 WebSearch） |
+| `macro` | akshare | ⚠ 偶发限流 |
+| `profitcast` | akshare | ⚠ 偶发限流 |
+| `reports` | akshare | ⚠ 偶发限流 |
+| `ztpool` | akshare | ✅ 交易时段稳定 |
+| `ztprev` | akshare | ✅ 交易时段稳定 |
+| `ztstrong` | akshare | ✅ 交易时段稳定 |
+| `ztzbgc` | akshare | ✅ 交易时段稳定 |
+| `ztsubnew` | akshare | ✅ 交易时段稳定 |
+| `conceptflow` | 同花顺 | ✅ 稳定 |
+| `industryflow` | 同花顺 | ✅ 稳定 |
+| `selftest` | 全命令串联 | ✅ 一键冒烟（除 profile/realtime 外） |
