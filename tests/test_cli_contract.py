@@ -57,3 +57,29 @@ class TestUnknownCommandPath:
         err = capsys.readouterr().err
         assert 'invalid choice' in err
 
+
+class TestSelftestRoster:
+    """selftest 命令清单守口：清单里的名字必须真实存在于 dispatch。
+
+    test_order / skip 是手写清单——命令下线或改名后清单若忘了同步，
+    自测会静默跳过（SKIP 分支吞掉名字），装完环境跑 selftest 全绿却是假象。
+    """
+
+    def _roster(self):
+        text = Path(data_fetch.__file__).read_text(encoding='utf-8')
+        order = re.search(r'test_order\s*=\s*\[([^\]]*)\]', text)
+        skip = re.search(r'skip\s*=\s*\{([^}]*)\}', text)
+        assert order and skip, 'selftest 的 test_order / skip 清单不在预期位置'
+        names = re.findall(r'"([^"]+)"', order.group(1) + ',' + skip.group(1))
+        return names
+
+    def test_roster_names_all_exist_in_dispatch(self):
+        names = self._roster()
+        assert names, 'selftest 清单为空'
+        stale = [n for n in names if n not in data_fetch._DISPATCH]
+        assert not stale, f'selftest 清单含已下线/改名的命令: {stale}'
+
+    def test_roster_has_no_duplicates(self):
+        names = self._roster()
+        dup = {n for n in names if names.count(n) > 1}
+        assert not dup, f'selftest 清单重复: {dup}'
