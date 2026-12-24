@@ -3,7 +3,12 @@
 ## [Unreleased]
 
 ### 新增
+- **CLI 出口契约守口**：吃代码命令（kline / technical）的内联代码校验此前无守口——valuation 等走统一校验有覆盖，这两条内联路径改坏了不会被发现；非法代码 rc=1 + `invalid_symbol` 负载 + hint（全程不联网），合法代码过闸进入分支（mock 数据层）。未知命令出口契约落档：argparse choices 上游拦截（rc=2 + usage 到 stderr）
+- **selftest 命令清单守口**：`test_order` / `skip` 是手写清单，命令下线或改名后清单忘了同步会让自测静默跳过、全绿成假象——守口断言清单内每个名字都真实存在于 dispatch 且无重复
 - **data_sources.md「命令实测状态」章节 + 守口**：24 命令全表（数据源/降级口径/实测稳定性）——epilog「全部命令实测状态见 data_sources.md」此前是悬空引用（文档只有数据源方案无逐命令状态）；守口测试 2 项（覆盖全部 dispatch 命令/epilog 引用文件存在）
+
+### 变更
+- **dispatch 入口校验收口一处**：代码前置校验从 kline / technical / _DISPATCH 三份内联重复收敛为入口一处（保持在 try 内，`InvalidSymbol` 走统一 `format_error` 出口，负载与 rc 不变）；移除 dispatch 里不可达的 `unknown_command` else 分支——argparse choices 自 argparse 化起就在上游拦截，该分支从未执行过。顺带清理误入库的 `.coverage` 本地产物（加入 .gitignore）
 
 ## [0.5.0] - 2026-12-10
 
