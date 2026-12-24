@@ -1268,11 +1268,14 @@ def main(argv=None):
     arg = getattr(args, "symbol", None)   # market 级子命令已无 positional symbol
     try:
         try:
+            # 入口统一校验：吃代码的命令参数存在但无法识别时前置拦截（此前在 kline /
+            # technical / _DISPATCH 三个分支各写一份）。必须在 try 内——
+            # InvalidSymbol 要走统一的 format_error 出口（负载 + rc=1）
+            if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
+                raise InvalidSymbol(f"无法识别的股票代码: {arg}")
             if cmd == "selftest":
                 _selftest(arg)
             elif cmd == "kline":
-                if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
-                    raise InvalidSymbol(f"无法识别的股票代码: {arg}")
                 _print(get_kline(arg, args.start, args.end, args.adjust).tail(10))
             elif cmd == "dragon":
                 date = getattr(args, "date", None)
@@ -1290,18 +1293,11 @@ def main(argv=None):
                 else:
                     _print(get_north_flow(days=args.days))
             elif cmd == "technical":
-                if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
-                    raise InvalidSymbol(f"无法识别的股票代码: {arg}")
                 _print(get_technical(arg, days=args.days))
-            elif cmd in _DISPATCH:
-                # 入口统一校验：吃代码的命令参数存在但无法识别时前置拦截
-                if arg and cmd in _NEEDS_SYMBOL and to_bs_code(arg) is None:
-                    raise InvalidSymbol(f"无法识别的股票代码: {arg}")
-                _print(_DISPATCH[cmd](arg))
             else:
-                _print(error_payload('unknown_command', f"未知命令: {cmd}",
-                                     hint=f"可用: {list(_DISPATCH.keys())} / selftest"))
-                sys.exit(2)
+                # argparse choices 保证走到这里的都是有效命令；
+                # 未知命令在上游已被拦（SystemExit 2 + usage），见 test_cli_contract
+                _print(_DISPATCH[cmd](arg))
         except (DataUnavailable, InvalidSymbol, ValueError) as e:
             _print(format_error(e))
             sys.exit(1)
