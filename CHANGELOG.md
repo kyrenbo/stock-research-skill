@@ -1,6 +1,8 @@
 # 更新日志
 
-## [Unreleased]
+## [0.6.0] - 2026-12-26
+
+主题发布：「出口契约守口」——CLI 的真实出口（exit code、错误负载、自测清单）全部有测试盯着。
 
 ### 新增
 - **CLI 出口契约守口**：吃代码命令（kline / technical）的内联代码校验此前无守口——valuation 等走统一校验有覆盖，这两条内联路径改坏了不会被发现；非法代码 rc=1 + `invalid_symbol` 负载 + hint（全程不联网），合法代码过闸进入分支（mock 数据层）。未知命令出口契约落档：argparse choices 上游拦截（rc=2 + usage 到 stderr）
