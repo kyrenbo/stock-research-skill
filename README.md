@@ -117,7 +117,8 @@ tests/                 # 不联网单元测试
 
 ## 🔄 版本历史
 
-当前版本 **v0.6.0「出口契约守口」**（2026-12-26）——CLI 的 exit code / 错误负载 / selftest 清单全部有守口测试盯着，dispatch 入口校验收口一处。
+当前版本 **v0.6.1**（2027-01-01）——`data/data_sources.md` 理顺：开头改为数据层实际使用的架构，并新增「数据新鲜度」一节说明哪些命令的输出带日期；未实现的同花顺官方 API 计划移到 `docs/ths-api-plan.md`。
+上一版 v0.6.0「出口契约守口」（2026-12-26）——CLI 的 exit code / 错误负载 / selftest 清单全部有守口测试盯着，dispatch 入口校验收口一处。
 完整历史详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 📄 许可证
