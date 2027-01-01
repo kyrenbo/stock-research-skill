@@ -47,7 +47,7 @@ epilog「全部命令实测状态见 data_sources.md」即指本节。
 | `peers` | baostock | ✅ 稳定（T+1） |
 | `technical` | baostock | ✅ 稳定（T+1，--days 回看可调） |
 | `realtime` | akshare → baostock 降级 | ⚠ akshare 常限流（降级 T+1） |
-| `fundflow` | akshare | ⚠ 偶发限流（标注不可得） |
+| `fundflow` | akshare | ⚠ 偶发限流（2027-01-02 实测：akshare 拒连 RemoteDisconnected，降级负载正常并带 WebSearch 指引） |
 | `north` | akshare | ⚠ 偶发限流（--days/--series 可用） |
 | `dragon` | akshare | ⚠ 偶发限流（--date/--days/--summary 可用） |
 | `sector` | akshare | ⚠ 偶发限流 |
