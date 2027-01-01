@@ -601,18 +601,18 @@ def get_realtime(symbol):
 
 
 def get_fund_flow(symbol):
-    """个股资金流（近5日主力净流入）。akshare 失败 → 标注不可得"""
+    """个股资金流（近5日主力净流入）。akshare 失败 → 标注不可得 + WebSearch 指引"""
     s = _digits(symbol)
     try:
         mkt = "sh" if s.startswith("6") else "sz"
         df = _ak_call(ak.stock_individual_fund_flow, stock=s, market=mkt)
-        {c: c for c in df.columns}
         recent = df.tail(5)
         return {"code": s, "source": "akshare",
                 "rows": recent.to_dict("records"),
                 "columns": list(df.columns)}
     except Exception as e:
-        return {"code": s, "error": "数据不可得(akshare被封/接口变更)", "detail": str(e)}
+        return {"code": s, "error": "数据不可得(akshare被封/接口变更)", "detail": str(e),
+                "fallback": f"用 WebSearch 搜'{s} 近5日主力资金流'"}
 
 
 def get_north_flow(days=5):
@@ -662,7 +662,8 @@ def get_dragon_tiger(trade_date=None):
         return {"date": d, "source": "akshare", "count": len(df),
                 "rows": df.head(20).to_dict("records"), "columns": list(df.columns)}
     except Exception as e:
-        return {"date": d, "error": "数据不可得(akshare)", "detail": str(e)}
+        return {"date": d, "error": "数据不可得(akshare)", "detail": str(e),
+                "fallback": "用 WebSearch 搜'今日 龙虎榜 上榜股票'"}
 
 
 def _pick_column(row: dict, must_have: tuple, exclude: tuple = ()) -> object:

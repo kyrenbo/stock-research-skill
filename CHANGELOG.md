@@ -1,5 +1,13 @@
 # 更新日志
 
+## [Unreleased]
+
+### 修复
+- **fundflow / dragon 的错误负载补 WebSearch fallback 指引**：akshare 系失败时的降级负载此前只有 error/detail，没有替代路径（reports/sector 同款负载都有）——agent 拿到错误后不知道还能怎么继续。现补上；顺带清掉 get_fund_flow 里被丢弃的字典推导死代码（残留的半成品编辑，每次调用白跑）
+
+### 测试
+- akshare 系降级契约测试（mock _ak_call 抛错，零网络）：失败负载必须带 error/detail/fallback 三件套 + 实测状态表防漂移守口（表里登记的命令必须真实存在于 dispatch）
+
 ## [0.6.1] - 2027-01-01
 
 文档版本，不改代码行为。
